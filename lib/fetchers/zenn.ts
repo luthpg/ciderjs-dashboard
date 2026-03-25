@@ -1,4 +1,4 @@
-import type { ZennArticle } from '@/types/zenn';
+import type { ZennArticle, ZennBook } from '@/types/zenn';
 
 /**
  * Zenn の全記事を再帰的にフェッチ (next_page がなくなるまでループ)
@@ -30,4 +30,31 @@ export async function fetchAllZennArticles(
   }
 
   return allArticles;
+}
+
+// lib/fetchers/zenn.ts に追加
+export async function fetchAllZennBooks(username: string): Promise<ZennBook[]> {
+  let allBooks: ZennBook[] = [];
+  let page = 1;
+  let hasNextPage = true;
+
+  while (hasNextPage) {
+    const res = await fetch(
+      `https://zenn.dev/api/books?username=${username}&order=latest&page=${page}`,
+      { next: { revalidate: 0 } }, // 最新データを取得
+    );
+
+    if (!res.ok) break;
+
+    const data = await res.json();
+    allBooks = [...allBooks, ...data.books];
+
+    if (data.next_page) {
+      page = data.next_page;
+    } else {
+      hasNextPage = false;
+    }
+  }
+
+  return allBooks;
 }

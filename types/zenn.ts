@@ -7,3 +7,15 @@ export interface ZennArticle {
   path: string;
   emoji: string;
 }
+
+export interface ZennBook {
+  id: number;
+  title: string;
+  slug: string;
+  published_at: string;
+  liked_count: number;
+  path: string;
+  emoji: string;
+  book_type: string;
+  reading_time: number;
+}

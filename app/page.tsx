@@ -38,7 +38,7 @@ import type { GithubOverview } from '@/types/github';
 import type { LaprasPortfolio } from '@/types/lapras';
 import type { NpmPackageSummary } from '@/types/npm';
 import type { QiitaArticle } from '@/types/qiita';
-import type { ZennArticle } from '@/types/zenn';
+import type { ZennArticle, ZennBook } from '@/types/zenn';
 
 const fetcher = (url: string) => fetch(url).then((res) => res.json());
 
@@ -60,6 +60,7 @@ interface FetcherData {
     totalArticles: number;
     totalLikes: number;
     articles: ZennArticle[];
+    books: ZennBook[];
   };
 }
 
@@ -124,6 +125,24 @@ export default function Dashboard() {
           ],
         });
       }
+    });
+
+    data?.zenn?.books.forEach((b: ZennBook) => {
+      const bookUrl = `https://zenn.dev${b.path}`;
+      articleMap.set(b.title, {
+        title: b.title,
+        date: b.published_at,
+        tags: ['Book'], // 本であることがわかるようにタグを付与
+        platforms: [
+          {
+            type: 'Zenn',
+            emoji: b.emoji,
+            url: bookUrl,
+            likes: b.liked_count,
+            stocks: 0, // Book APIにはストック数がない
+          },
+        ],
+      });
     });
 
     // Qiita記事の処理
@@ -283,7 +302,7 @@ export default function Dashboard() {
               <CardHeader>
                 <CardTitle>記事別 ビュー数 (Zenn)</CardTitle>
                 <CardDescription>
-                  Zennで公開した記事のアクセス数トップ10
+                  Zennで公開した記事の月間アクセス数トップ10
                 </CardDescription>
               </CardHeader>
               <CardContent className="pl-0">

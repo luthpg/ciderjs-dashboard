@@ -10,7 +10,7 @@ import { fetchGithubRepos } from '@/lib/fetchers/github';
 import { fetchLaprasStats } from '@/lib/fetchers/lapras';
 import { fetchNpmPackageSummary } from '@/lib/fetchers/npm';
 import { fetchQiitaArticles } from '@/lib/fetchers/qiita';
-import { fetchAllZennArticles } from '@/lib/fetchers/zenn';
+import { fetchAllZennArticles, fetchAllZennBooks } from '@/lib/fetchers/zenn';
 import { db } from '@/lib/firebase-admin';
 
 const GITHUB_OWNER = env.NEXT_PUBLIC_GITHUB_USER_NAME;
@@ -37,6 +37,7 @@ export async function GET(request: Request) {
       Promise.all(NPM_PACKAGES.map((pkg) => fetchNpmPackageSummary(pkg))),
       fetchQiitaArticles(QIITA_USER_ID),
       fetchAllZennArticles(ZENN_USERNAME),
+      fetchAllZennBooks(ZENN_USERNAME),
     ]);
 
     // 結果を安全に展開する
@@ -49,6 +50,7 @@ export async function GET(request: Request) {
       npmRes,
       qiitaRes,
       zennRes,
+      zennBooksRes,
     ] = results;
 
     // 失敗したものを特定してログ出力（デバッグ用）
@@ -70,6 +72,8 @@ export async function GET(request: Request) {
     if (npmRes.status === 'fulfilled') updateData.npm = npmRes.value;
     if (qiitaRes.status === 'fulfilled') updateData.qiita = qiitaRes.value;
     if (zennRes.status === 'fulfilled') updateData.zenn = zennRes.value;
+    if (zennBooksRes.status === 'fulfilled')
+      updateData.zennBooks = zennBooksRes.value;
 
     // 1つのオブジェクトにまとめる
     const aggregatedData = {
@@ -104,6 +108,7 @@ export async function GET(request: Request) {
           0,
         ),
         articles: updateData.zenn,
+        books: updateData.zennBooks,
       },
     };
 
