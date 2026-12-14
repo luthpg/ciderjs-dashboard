@@ -1,8 +1,16 @@
 import { NextResponse } from 'next/server';
-import { db } from '@/lib/firebase-admin';
 
 export async function GET() {
+  if (
+    process.env.NODE_ENV === 'development' &&
+    process.env.USE_MOCK_DASHBOARD === 'true'
+  ) {
+    const { mockDashboardData } = await import('@/lib/mock-dashboard-data');
+    return NextResponse.json(mockDashboardData);
+  }
+
   try {
+    const { db } = await import('@/lib/firebase-admin');
     const doc = await db.collection('dashboard').doc('latest').get();
 
     if (!doc.exists) {
