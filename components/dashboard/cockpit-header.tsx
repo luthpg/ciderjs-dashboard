@@ -17,6 +17,7 @@ import type { CockpitTab } from '@/types/dashboard';
 
 interface CockpitHeaderProps {
   updatedAt: string;
+  now?: Date;
   activeTab: CockpitTab;
   onTabChange: (tab: CockpitTab) => void;
   onRefresh: () => void;
@@ -39,6 +40,7 @@ interface TabDef {
 
 export function CockpitHeader({
   updatedAt,
+  now,
   activeTab,
   onTabChange,
   onRefresh,
@@ -141,7 +143,7 @@ export function CockpitHeader({
               dateTime={updatedAt}
               className="font-mono font-medium tabular-nums text-foreground"
             >
-              {formatRelativeTime(updatedAt)}
+              {formatRelativeTime(updatedAt, now)}
             </time>
             <span className="hidden font-mono text-[10px] text-muted-foreground lg:inline">
               ({formatDateTime(updatedAt)})

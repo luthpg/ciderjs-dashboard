@@ -56,7 +56,7 @@ export interface ArticlePlatformStat {
   likes: number;
   stocks: number;
   views: number | null;
-  users?: number;
+  users?: number | null;
 }
 
 export interface EnrichedArticle {
@@ -73,13 +73,21 @@ export interface EnrichedArticle {
   primaryUrl: string;
   totalLikes: number;
   totalStocks: number;
+  zennLikes: number;
   zennViews: number;
-  zennUsers: number;
+  /** 単一GA4パス一致時のみ確定値。複数パス/複数章合算や未一致時は null */
+  zennUsers: number | null;
+  /** Zenn 媒体単体の likes / views (GA4 PV 一致時のみ) */
+  zennLikeRate: number | null;
   qiitaViews: number | null;
   totalViews: number;
   hasViews: boolean;
-  /** likes / views (0..1+) */
+  /** 同一媒体・同一集計期間でPVが揃っている場合のみの likes / views */
   likeRate: number | null;
+  /** likeRate の算出根拠となった分子・分母 (未算出時は 0) */
+  rateLikes: number;
+  rateViews: number;
+  ratePlatform: ArticlePlatformType | null;
   /** stocks / likes */
   stockToLikeRatio: number | null;
   quadrant: ArticleQuadrant;
@@ -184,7 +192,10 @@ export interface GithubAnalyticsSummary {
   totalForks: number;
   totalOpenIssues: number;
   reposWithIssuesCount: number;
-  activeRepoCount: number;
+  /** 非Fork・非Archive の自作公開リポジトリ数 */
+  ownedRepoCount: number;
+  /** 非Fork・非Archive かつ直近30日以内に更新された (freshness === 'active') リポジトリ数 */
+  recentlyActiveRepoCount: number;
   totalRepoCount: number;
   repositories: EnrichedGithubRepo[];
   languagesByRepo: LanguageStat[];

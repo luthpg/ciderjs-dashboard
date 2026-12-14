@@ -32,17 +32,20 @@ describe('format utilities', () => {
   });
 
   describe('number & percent formatting', () => {
-    it('3桁区切りとコンパクト表記を正しく出力する', () => {
+    it('3桁区切りとコンパクト表記（繰り上げ含む）を正しく出力する', () => {
       expect(formatNumber(12345)).toBe('12,345');
       expect(formatNumber(null)).toBe('—');
       expect(formatCompactNumber(850)).toBe('850');
       expect(formatCompactNumber(1250)).toBe('1.3k');
       expect(formatCompactNumber(14500)).toBe('14.5k');
+      expect(formatCompactNumber(999_949)).toBe('999.9k');
+      expect(formatCompactNumber(999_950)).toBe('1.0M');
+      expect(formatCompactNumber(999_999)).toBe('1.0M');
       expect(formatCompactNumber(1_250_000)).toBe('1.3M');
       expect(formatCompactNumber(undefined)).toBe('—');
     });
 
-    it('割合とデルタ表記を正しく出力する', () => {
+    it('割合とデルタ表記（digits=0 含む）を正しく出力する', () => {
       expect(formatPercent(0.0425)).toBe('4.3%');
       expect(formatPercent(0, 1)).toBe('0.0%');
       expect(formatPercent(null)).toBe('—');
@@ -50,6 +53,8 @@ describe('format utilities', () => {
       expect(formatDeltaPercent(18.42)).toBe('+18.4%');
       expect(formatDeltaPercent(-4.26)).toBe('-4.3%');
       expect(formatDeltaPercent(0)).toBe('0.0%');
+      expect(formatDeltaPercent(0, 0)).toBe('0%');
+      expect(formatDeltaPercent(-0.01, 0)).toBe('0%');
       expect(formatDeltaPercent(null)).toBe('—');
     });
   });

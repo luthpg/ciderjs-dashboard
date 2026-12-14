@@ -102,10 +102,19 @@ export function GithubTab({ analytics }: GithubTabProps) {
       ? github.languagesByBytes
       : github.languagesByRepo;
 
-  const availableLanguages = useMemo(
-    () => github.languagesByRepo.map((l) => l.name),
-    [github.languagesByRepo],
-  );
+  const availableLanguages = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const repo of github.repositories) {
+      if (!repo.primaryLanguage) continue;
+      counts.set(
+        repo.primaryLanguage,
+        (counts.get(repo.primaryLanguage) ?? 0) + 1,
+      );
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1] || collator.compare(a[0], b[0]))
+      .map(([lang]) => lang);
+  }, [github.repositories]);
 
   const topReposData = useMemo(
     () =>
@@ -241,14 +250,15 @@ export function GithubTab({ analytics }: GithubTabProps) {
 
         <div className="rounded-xl border bg-card p-3 shadow-2xs">
           <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-            <span>アクティブ公開リポ</span>
+            <span>自作公開リポ</span>
             <Clock className="size-3.5 text-chart-2" aria-hidden="true" />
           </div>
           <div className="mt-1 font-mono text-xl font-bold tabular-nums sm:text-2xl">
-            {github.activeRepoCount}
+            {github.ownedRepoCount}
           </div>
           <p className="mt-1 font-mono text-[11px] tabular-nums text-muted-foreground">
-            全体 {github.totalRepoCount} 件（Fork/Archive 含む）
+            30日以内更新 {github.recentlyActiveRepoCount}件 · 全体{' '}
+            {github.totalRepoCount}件
           </p>
         </div>
       </div>
@@ -263,7 +273,9 @@ export function GithubTab({ analytics }: GithubTabProps) {
                 技術スタック構成
               </CardTitle>
               <CardDescription className="text-xs">
-                言語別の比率（クリックで下の表を絞り込み）
+                {langMode === 'bytes' && hasLaprasBytes
+                  ? 'LAPRAS 集計のコード量比率（副言語を含む全体構成）'
+                  : '主言語別の比率（クリックで下の表を絞り込み）'}
               </CardDescription>
             </div>
             {hasLaprasBytes ? (
@@ -322,7 +334,45 @@ export function GithubTab({ analytics }: GithubTabProps) {
                 {/* Language Rows */}
                 <div className="space-y-1.5">
                   {activeLanguages.slice(0, 8).map((lang) => {
-                    const isSelected = selectedLang === lang.name;
+                    const isBytesMode = langMode === 'bytes' && hasLaprasBytes;
+                    const isSelected =
+                      !isBytesMode && selectedLang === lang.name;
+                    const rowContent = (
+                      <>
+                        <span className="flex items-center gap-2 font-medium text-foreground">
+                          <span
+                            className="size-2.5 shrink-0 rounded-full"
+                            style={{
+                              backgroundColor: getLanguageColor(lang.name),
+                            }}
+                            aria-hidden="true"
+                          />
+                          {lang.name}
+                        </span>
+                        <span className="flex items-center gap-3 font-mono text-[11px] tabular-nums">
+                          <span className="text-muted-foreground">
+                            {isBytesMode
+                              ? formatBytes(lang.value)
+                              : `${lang.value} repo · ★${formatNumber(lang.secondaryValue ?? 0)}`}
+                          </span>
+                          <span className="w-10 text-right font-semibold text-foreground">
+                            {formatPercent(lang.share)}
+                          </span>
+                        </span>
+                      </>
+                    );
+
+                    if (isBytesMode) {
+                      return (
+                        <div
+                          key={lang.name}
+                          className="flex w-full items-center justify-between rounded-md border border-transparent px-2.5 py-1.5 text-xs"
+                        >
+                          {rowContent}
+                        </div>
+                      );
+                    }
+
                     return (
                       <button
                         key={lang.name}
@@ -337,26 +387,7 @@ export function GithubTab({ analytics }: GithubTabProps) {
                             : 'border-transparent hover:border-border hover:bg-muted/50',
                         )}
                       >
-                        <span className="flex items-center gap-2 font-medium text-foreground">
-                          <span
-                            className="size-2.5 shrink-0 rounded-full"
-                            style={{
-                              backgroundColor: getLanguageColor(lang.name),
-                            }}
-                            aria-hidden="true"
-                          />
-                          {lang.name}
-                        </span>
-                        <span className="flex items-center gap-3 font-mono text-[11px] tabular-nums">
-                          <span className="text-muted-foreground">
-                            {langMode === 'bytes' && hasLaprasBytes
-                              ? formatBytes(lang.value)
-                              : `${lang.value} repo · ★${formatNumber(lang.secondaryValue ?? 0)}`}
-                          </span>
-                          <span className="w-10 text-right font-semibold text-foreground">
-                            {formatPercent(lang.share)}
-                          </span>
-                        </span>
+                        {rowContent}
                       </button>
                     );
                   })}

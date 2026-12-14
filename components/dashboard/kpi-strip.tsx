@@ -175,7 +175,7 @@ export function KpiStrip({ analytics, onNavigate }: KpiStripProps) {
           </div>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
             <span className="font-mono tabular-nums">
-              {github.activeRepoCount} active
+              {github.ownedRepoCount} repo
             </span>
             <span aria-hidden="true">·</span>
             <span

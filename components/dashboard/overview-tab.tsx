@@ -44,7 +44,7 @@ interface OverviewTabProps {
 }
 
 type ArticleMetricMode = 'views' | 'likes' | 'likeRate' | 'users';
-type ActivityFilter = 'all' | 'github' | 'zenn' | 'qiita';
+type ActivityFilter = 'all' | 'github' | 'zenn' | 'qiita' | 'other';
 
 const METRIC_OPTIONS: {
   id: ArticleMetricMode;
@@ -85,17 +85,25 @@ export function OverviewTab({ analytics, onNavigateTab }: OverviewTabProps) {
     METRIC_OPTIONS.find((m) => m.id === metricMode) ?? METRIC_OPTIONS[0];
 
   const topArticlesData = useMemo(() => {
-    const base = [...analytics.articles.topZennPerformance];
-    const sorted = base.sort((a, b) => {
+    const base = analytics.articles.topZennPerformance.filter((art) => {
+      if (metricMode === 'likeRate') return art.zennLikeRate !== null;
+      if (metricMode === 'users') return art.zennUsers !== null;
+      return true;
+    });
+
+    const sorted = [...base].sort((a, b) => {
       switch (metricMode) {
         case 'views':
-          return b.zennViews - a.zennViews || b.totalLikes - a.totalLikes;
+          return b.zennViews - a.zennViews || b.zennLikes - a.zennLikes;
         case 'likes':
-          return b.totalLikes - a.totalLikes || b.zennViews - a.zennViews;
+          return b.zennLikes - a.zennLikes || b.zennViews - a.zennViews;
         case 'likeRate':
-          return (b.likeRate ?? -1) - (a.likeRate ?? -1);
+          return (b.zennLikeRate ?? -1) - (a.zennLikeRate ?? -1);
         case 'users':
-          return b.zennUsers - a.zennUsers || b.zennViews - a.zennViews;
+          return (
+            (b.zennUsers ?? -1) - (a.zennUsers ?? -1) ||
+            b.zennViews - a.zennViews
+          );
         default:
           return 0;
       }
@@ -106,10 +114,10 @@ export function OverviewTab({ analytics, onNavigateTab }: OverviewTabProps) {
         metricMode === 'views'
           ? art.zennViews
           : metricMode === 'likes'
-            ? art.totalLikes
+            ? art.zennLikes
             : metricMode === 'likeRate'
-              ? Number(((art.likeRate ?? 0) * 100).toFixed(2))
-              : art.zennUsers;
+              ? Number(((art.zennLikeRate ?? 0) * 100).toFixed(2))
+              : (art.zennUsers ?? 0);
       return {
         id: art.id,
         shortTitle: truncateByDisplayWidth(art.title, 10),
@@ -118,8 +126,8 @@ export function OverviewTab({ analytics, onNavigateTab }: OverviewTabProps) {
         value,
         views: art.zennViews,
         users: art.zennUsers,
-        likes: art.totalLikes,
-        likeRate: art.likeRate,
+        likes: art.zennLikes,
+        likeRate: art.zennLikeRate,
       };
     });
   }, [analytics.articles.topZennPerformance, metricMode]);
@@ -137,6 +145,14 @@ export function OverviewTab({ analytics, onNavigateTab }: OverviewTabProps) {
     if (activityFilter === 'all') return list;
     if (activityFilter === 'github') {
       return list.filter((a) => a.type.startsWith('github'));
+    }
+    if (activityFilter === 'other') {
+      return list.filter(
+        (a) =>
+          !a.type.startsWith('github') &&
+          a.type !== 'zenn' &&
+          a.type !== 'qiita',
+      );
     }
     return list.filter((a) => a.type === activityFilter);
   }, [analytics.lapras.activities, activityFilter]);
@@ -330,11 +346,11 @@ export function OverviewTab({ analytics, onNavigateTab }: OverviewTabProps) {
                                 },
                                 {
                                   name: '30日 UU',
-                                  value: item.users,
+                                  value: item.users ?? 0,
                                   color: 'var(--chart-4)',
                                 },
                                 {
-                                  name: '累計いいね',
+                                  name: 'Zenn いいね',
                                   value: item.likes,
                                   color: 'var(--chart-2)',
                                 },
@@ -347,13 +363,19 @@ export function OverviewTab({ analytics, onNavigateTab }: OverviewTabProps) {
                                   color: 'var(--chart-3)',
                                 },
                               ]}
-                              valueFormatter={(val, name) =>
-                                name === 'いいね率'
-                                  ? item.likeRate !== null
+                              valueFormatter={(val, name) => {
+                                if (name === '30日 UU') {
+                                  return item.users !== null
+                                    ? formatNumber(item.users)
+                                    : '—';
+                                }
+                                if (name === 'いいね率') {
+                                  return item.likeRate !== null
                                     ? `${val.toFixed(1)}%`
-                                    : '—'
-                                  : formatNumber(val)
-                              }
+                                    : '—';
+                                }
+                                return formatNumber(val);
+                              }}
                             />
                           );
                         }}
@@ -655,13 +677,14 @@ export function OverviewTab({ analytics, onNavigateTab }: OverviewTabProps) {
                 <span className="text-xs font-semibold text-foreground">
                   アクティビティ ({filteredActivities.length})
                 </span>
-                <div className="flex items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1">
                   {(
                     [
                       ['all', 'すべて'],
                       ['github', 'GitHub'],
                       ['zenn', 'Zenn'],
                       ['qiita', 'Qiita'],
+                      ['other', 'その他'],
                     ] as const
                   ).map(([key, label]) => (
                     <button

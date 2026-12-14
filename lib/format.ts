@@ -52,14 +52,16 @@ export function formatCompactNumber(value: number | null | undefined): string {
   }
   const abs = Math.abs(value);
   const sign = value < 0 ? '-' : '';
-  if (abs >= 1_000_000) {
+  const roundedInt = Math.round(abs);
+  if (roundedInt >= 1_000_000) {
     return `${sign}${(abs / 1_000_000).toFixed(1)}M`;
   }
-  if (abs >= 10_000) {
-    return `${sign}${(abs / 1_000).toFixed(1)}k`;
-  }
-  if (abs >= 1_000) {
-    return `${sign}${(abs / 1_000).toFixed(1)}k`;
+  if (roundedInt >= 1_000) {
+    const inK = abs / 1_000;
+    if (Number(inK.toFixed(1)) >= 1_000) {
+      return `${sign}${(abs / 1_000_000).toFixed(1)}M`;
+    }
+    return `${sign}${inK.toFixed(1)}k`;
   }
   return jaNumberFormatter.format(Math.round(value));
 }
@@ -90,7 +92,7 @@ export function formatDeltaPercent(
   const rounded = Number(percent.toFixed(digits));
   if (rounded > 0) return `+${rounded.toFixed(digits)}%`;
   if (rounded < 0) return `${rounded.toFixed(digits)}%`;
-  return `0.${'0'.repeat(digits)}%`;
+  return `${(0).toFixed(digits)}%`;
 }
 
 /**

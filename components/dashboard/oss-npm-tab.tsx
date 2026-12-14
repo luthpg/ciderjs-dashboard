@@ -77,9 +77,23 @@ export function OssNpmTab({ analytics }: OssNpmTabProps) {
   const [sortDir, setSortDir] = useState<SortDirection>('descending');
   const [sortAnnouncement, setSortAnnouncement] = useState('');
 
+  const packageKey = (name: string) => `pkg::${name}`;
+
+  const effectiveHidden = useMemo(() => {
+    const validNames = new Set(npm.packages.map((p) => p.name));
+    const filtered = new Set<string>();
+    for (const name of hiddenPackages) {
+      if (validNames.has(name)) filtered.add(name);
+    }
+    if (npm.packages.length > 0 && filtered.size >= npm.packages.length) {
+      return new Set<string>();
+    }
+    return filtered;
+  }, [hiddenPackages, npm.packages]);
+
   const togglePackageVisibility = (pkgName: string) => {
-    setHiddenPackages((prev) => {
-      const next = new Set(prev);
+    setHiddenPackages(() => {
+      const next = new Set(effectiveHidden);
       if (next.has(pkgName)) {
         next.delete(pkgName);
       } else if (next.size < npm.packages.length - 1) {
@@ -91,13 +105,19 @@ export function OssNpmTab({ analytics }: OssNpmTabProps) {
 
   const chartData = useMemo(
     () =>
-      npm.dailySeries.map((pt) => ({
-        day: pt.day,
-        label: pt.label,
-        total: pt.total,
-        movingAvg7d: pt.movingAvg7d,
-        ...pt.byPackage,
-      })),
+      npm.dailySeries.map((pt) => {
+        const namespaced: Record<string, number> = {};
+        for (const [name, downloads] of Object.entries(pt.byPackage)) {
+          namespaced[`pkg::${name}`] = downloads;
+        }
+        return {
+          day: pt.day,
+          label: pt.label,
+          total: pt.total,
+          movingAvg7d: pt.movingAvg7d,
+          ...namespaced,
+        };
+      }),
     [npm.dailySeries],
   );
 
@@ -137,7 +157,7 @@ export function OssNpmTab({ analytics }: OssNpmTabProps) {
   }, [npm.packages, sortKey, sortDir]);
 
   const visiblePackages = npm.packages.filter(
-    (p) => !hiddenPackages.has(p.name),
+    (p) => !effectiveHidden.has(p.name),
   );
 
   return (
@@ -252,7 +272,7 @@ export function OssNpmTab({ analytics }: OssNpmTabProps) {
           {chartMode === 'packages' && npm.packages.length > 0 ? (
             <div className="flex flex-wrap items-center gap-1.5">
               {npm.packages.map((pkg, idx) => {
-                const isHidden = hiddenPackages.has(pkg.name);
+                const isHidden = effectiveHidden.has(pkg.name);
                 const color = CHART_PALETTE[idx % CHART_PALETTE.length];
                 return (
                   <button
@@ -353,7 +373,7 @@ export function OssNpmTab({ analytics }: OssNpmTabProps) {
                         <Area
                           key={pkg.name}
                           type="monotone"
-                          dataKey={pkg.name}
+                          dataKey={packageKey(pkg.name)}
                           name={pkg.name}
                           stroke={color}
                           fill={color}

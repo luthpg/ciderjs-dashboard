@@ -112,12 +112,12 @@ export function ArticlesTab({ analytics }: ArticlesTabProps) {
   const scatterPoints = useMemo(
     () =>
       articles.items
-        .filter((a) => a.totalViews > 0)
+        .filter((a) => a.likeRate !== null && a.rateViews > 0)
         .map((a) => ({
           id: a.id,
           title: a.title,
-          views: a.totalViews,
-          likes: a.totalLikes,
+          views: a.rateViews,
+          likes: a.rateLikes,
           stocks: a.totalStocks,
           likeRate: a.likeRate,
           quadrant: a.quadrant,
@@ -591,7 +591,7 @@ export function ArticlesTab({ analytics }: ArticlesTabProps) {
             </div>
           </div>
 
-          {/* Mobile Sort Selector */}
+          {/* Mobile Sort Controls (matches all desktop keys & directions) */}
           <div className="flex items-center justify-between gap-2 md:hidden">
             <label
               htmlFor="mobile-article-sort"
@@ -599,25 +599,39 @@ export function ArticlesTab({ analytics }: ArticlesTabProps) {
             >
               並び替え
             </label>
-            <select
-              id="mobile-article-sort"
-              value={`${sortKey}:${sortDir}`}
-              onChange={(e) => {
-                const [k, d] = e.target.value.split(':') as [
-                  ArticleSortKey,
-                  SortDirection,
-                ];
-                setSortKey(k);
-                setSortDir(d);
-              }}
-              className="cockpit-control rounded-md border border-input bg-background px-2.5 py-1 text-xs text-foreground"
-            >
-              <option value="views:descending">PV が多い順</option>
-              <option value="likes:descending">いいねが多い順</option>
-              <option value="likeRate:descending">いいね率が高い順</option>
-              <option value="stocks:descending">ストックが多い順</option>
-              <option value="date:descending">更新が新しい順</option>
-            </select>
+            <div className="flex items-center gap-1.5">
+              <select
+                id="mobile-article-sort"
+                value={sortKey}
+                onChange={(e) => {
+                  setSortKey(e.target.value as ArticleSortKey);
+                }}
+                className="cockpit-control rounded-md border border-input bg-background px-2.5 py-1 text-xs text-foreground"
+              >
+                <option value="views">PV</option>
+                <option value="likes">いいね</option>
+                <option value="likeRate">いいね率</option>
+                <option value="stocks">ストック</option>
+                <option value="date">公開 / 更新日</option>
+                <option value="title">タイトル</option>
+              </select>
+              <button
+                type="button"
+                onClick={() =>
+                  setSortDir((prev) =>
+                    prev === 'descending' ? 'ascending' : 'descending',
+                  )
+                }
+                aria-label={
+                  sortDir === 'descending'
+                    ? '現在: 降順（タップで昇順に切替）'
+                    : '現在: 昇順（タップで降順に切替）'
+                }
+                className="cockpit-control rounded-md border border-input bg-background px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted"
+              >
+                {sortDir === 'descending' ? '降順 ↓' : '昇順 ↑'}
+              </button>
+            </div>
           </div>
         </CardHeader>
 
@@ -700,12 +714,12 @@ export function ArticlesTab({ analytics }: ArticlesTabProps) {
                       />
                       <SortableTableHead
                         columnKey="date"
-                        label="更新日"
+                        label="公開 / 更新日"
                         activeKey={sortKey}
                         direction={sortDir}
                         onSort={handleSort}
                         align="right"
-                        className="w-[100px]"
+                        className="w-[112px]"
                       />
                     </TableRow>
                   </TableHeader>
@@ -783,7 +797,7 @@ export function ArticlesTab({ analytics }: ArticlesTabProps) {
                                 <div className="font-semibold text-foreground">
                                   {formatNumber(art.totalViews)}
                                 </div>
-                                {art.zennUsers > 0 ? (
+                                {art.zennUsers !== null && art.zennUsers > 0 ? (
                                   <div className="text-[10px] text-muted-foreground">
                                     {formatNumber(art.zennUsers)} UU
                                   </div>
