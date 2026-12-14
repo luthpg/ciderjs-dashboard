@@ -14,13 +14,23 @@ import { Button } from '@/components/ui/button';
 import { computeCockpitAnalytics } from '@/lib/analytics';
 import type { CockpitTab, DashboardData } from '@/types/dashboard';
 
-async function fetcher(url: string): Promise<DashboardData | null> {
-  const res = await fetch(url);
-  if (res.status === 404) {
-    return null;
+class DashboardFetchError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'DashboardFetchError';
+    this.status = status;
   }
+}
+
+async function fetcher(url: string): Promise<DashboardData> {
+  const res = await fetch(url);
   if (!res.ok) {
-    throw new Error(`Dashboard fetch failed: ${res.status}`);
+    throw new DashboardFetchError(
+      `Dashboard fetch failed: ${res.status}`,
+      res.status,
+    );
   }
   return res.json();
 }
@@ -37,16 +47,20 @@ export function DashboardClient() {
     return () => clearInterval(timer);
   }, []);
 
-  const { data, error, isLoading, isValidating, mutate } =
-    useSWR<DashboardData | null>('/api/dashboard', fetcher, {
-      revalidateOnFocus: true,
-      refreshInterval: 60_000,
-    });
+  const { data, error, isLoading, isValidating, mutate } = useSWR<
+    DashboardData,
+    Error
+  >('/api/dashboard', fetcher, {
+    revalidateOnFocus: true,
+    refreshInterval: 60_000,
+  });
 
   const analytics = useMemo(
     () => (data ? computeCockpitAnalytics(data, now) : null),
     [data, now],
   );
+  const isNotFound =
+    error instanceof DashboardFetchError && error.status === 404;
 
   const handleNavigate = (tab: CockpitTab, scrollTargetId?: string) => {
     setActiveTab(tab);
@@ -64,8 +78,8 @@ export function DashboardClient() {
     return <DashboardSkeleton />;
   }
 
-  // 全画面エラーは表示できる正常データがない場合のみ
-  if (error && !analytics) {
+  // 全画面エラーは表示できる正常データがない場合のみ（初回404はバッチ案内へ）
+  if (error && !analytics && !isNotFound) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-background p-6">
         <div className="w-full max-w-md rounded-xl border bg-card p-6 text-center shadow-sm space-y-3">
@@ -146,7 +160,9 @@ export function DashboardClient() {
             <div className="flex items-center gap-2 text-status-warning">
               <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
               <span>
-                最新データの再取得に失敗しました。直前の正常データを表示しています。
+                {isNotFound
+                  ? '最新データが見つかりませんでした。直前の正常データを表示しています。'
+                  : '最新データの再取得に失敗しました。直前の正常データを表示しています。'}
               </span>
             </div>
             <Button

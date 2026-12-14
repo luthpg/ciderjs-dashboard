@@ -232,6 +232,298 @@ describe('analytics engine', () => {
       expect(result.items[0].totalViews).toBe(0);
       expect(result.items[0].likeRate).toBeNull();
     });
+
+    it('Zenn 1件と Qiita 2件が同一正規化タイトルの場合、誤って名寄せせず3件独立で元URLを保持する', () => {
+      const data: DashboardData = {
+        updatedAt: '2026-12-14T00:00:00Z',
+        zenn: {
+          articles: [
+            {
+              id: 1,
+              title: 'React Tips',
+              liked_count: 10,
+              bookmarked_count: 2,
+              published_at: '2026-12-01T00:00:00Z',
+              path: '/luth/articles/react-tips',
+              emoji: '⚛️',
+            },
+          ],
+        },
+        qiita: {
+          articles: [
+            {
+              id: 'q1',
+              title: 'React Tips',
+              url: 'https://qiita.com/luth/items/q1',
+              created_at: '2026-12-02T00:00:00Z',
+              updated_at: '2026-12-02T00:00:00Z',
+              tags: [{ name: 'React', versions: [] }],
+              likes_count: 4,
+              stocks_count: 1,
+              page_views_count: 120,
+              private: false,
+            },
+            {
+              id: 'q2',
+              title: 'react tips',
+              url: 'https://qiita.com/luth/items/q2',
+              created_at: '2026-12-03T00:00:00Z',
+              updated_at: '2026-12-03T00:00:00Z',
+              tags: [{ name: 'React', versions: [] }],
+              likes_count: 2,
+              stocks_count: 0,
+              page_views_count: 80,
+              private: false,
+            },
+          ],
+        },
+      };
+
+      const result = buildEnrichedArticles(data, FIXED_NOW);
+      expect(result.items).toHaveLength(3);
+      expect(result.items.every((a) => !a.isCrossPosted)).toBe(true);
+      expect(result.items.map((a) => a.primaryUrl)).toEqual(
+        expect.arrayContaining([
+          'https://zenn.dev/luth/articles/react-tips',
+          'https://qiita.com/luth/items/q1',
+          'https://qiita.com/luth/items/q2',
+        ]),
+      );
+    });
+
+    it('タイトル重複やURL矛盾があるZenn記事にはLAPRASタグをタイトル補完しない', () => {
+      const data: DashboardData = {
+        updatedAt: '2026-12-14T00:00:00Z',
+        zenn: {
+          articles: [
+            {
+              id: 1,
+              title: 'TypeScript',
+              liked_count: 10,
+              bookmarked_count: 0,
+              published_at: '2026-12-01T00:00:00Z',
+              path: '/luth/articles/ts-1',
+              emoji: '📘',
+            },
+            {
+              id: 2,
+              title: 'Typescript',
+              liked_count: 5,
+              bookmarked_count: 0,
+              published_at: '2026-12-02T00:00:00Z',
+              path: '/luth/articles/ts-2',
+              emoji: '📗',
+            },
+            {
+              id: 3,
+              title: 'Unique Title',
+              liked_count: 3,
+              bookmarked_count: 0,
+              published_at: '2026-12-03T00:00:00Z',
+              path: '/luth/articles/new-slug',
+              emoji: '📙',
+            },
+          ],
+        },
+        lapras: {
+          portfolio: {
+            name: 'luth',
+            description: '',
+            iconimage_url: '',
+            e_score: 3,
+            b_score: 3,
+            i_score: 3,
+            enable_it_engineer: true,
+            zenn_articles: [
+              {
+                title: 'TypeScript',
+                url: 'https://zenn.dev/luth/articles/ts-1',
+                tags: ['React'],
+                posted_at: '2026-12-01',
+              },
+              {
+                title: 'Unique Title',
+                url: 'https://zenn.dev/luth/articles/different-slug',
+                tags: ['Rust'],
+                posted_at: '2026-12-03',
+              },
+            ],
+            qiita_articles: [],
+            note_articles: [],
+            blog_articles: [],
+            hatena_articles: [],
+            speaker_deck_slides: [],
+            github_repositories: [],
+            teratail_replies: [],
+            events: [],
+            activities: [],
+          },
+        },
+      };
+
+      const result = buildEnrichedArticles(data, FIXED_NOW);
+      const ts1 = result.items.find(
+        (a) => a.primaryUrl === 'https://zenn.dev/luth/articles/ts-1',
+      );
+      const ts2 = result.items.find(
+        (a) => a.primaryUrl === 'https://zenn.dev/luth/articles/ts-2',
+      );
+      const uniqueWithConflict = result.items.find(
+        (a) => a.primaryUrl === 'https://zenn.dev/luth/articles/new-slug',
+      );
+
+      expect(ts1?.tags).toEqual(['React']);
+      expect(ts2?.tags).toEqual([]);
+      expect(uniqueWithConflict?.tags).toEqual([]);
+    });
+
+    it('Zenn(30日PV)とQiita(累計PV)の4象限ベンチマークを分離し、isReferenceRateを識別する', () => {
+      const data: DashboardData = {
+        updatedAt: '2026-12-14T00:00:00Z',
+        ga4: {
+          pageStats: [
+            { path: '/luth/articles/z-high', views: 200, users: 150 },
+            { path: '/luth/articles/z-low', views: 100, users: 80 },
+          ],
+        },
+        zenn: {
+          articles: [
+            {
+              id: 1,
+              title: 'Zenn High',
+              liked_count: 20,
+              bookmarked_count: 0,
+              published_at: '2026-12-01T00:00:00Z',
+              path: '/luth/articles/z-high',
+              emoji: '🔥',
+            },
+            {
+              id: 2,
+              title: 'Zenn Low',
+              liked_count: 5,
+              bookmarked_count: 0,
+              published_at: '2026-12-02T00:00:00Z',
+              path: '/luth/articles/z-low',
+              emoji: '📝',
+            },
+          ],
+        },
+        qiita: {
+          articles: [
+            {
+              id: 'q1',
+              title: 'Qiita Giant',
+              url: 'https://qiita.com/luth/items/q1',
+              created_at: '2025-01-01T00:00:00Z',
+              updated_at: '2025-01-01T00:00:00Z',
+              tags: [],
+              likes_count: 100,
+              stocks_count: 50,
+              page_views_count: 10000,
+              private: false,
+            },
+            {
+              id: 'q2',
+              title: 'Qiita Small',
+              url: 'https://qiita.com/luth/items/q2',
+              created_at: '2025-02-01T00:00:00Z',
+              updated_at: '2025-02-01T00:00:00Z',
+              tags: [],
+              likes_count: 20,
+              stocks_count: 5,
+              page_views_count: 4000,
+              private: false,
+            },
+          ],
+        },
+      };
+
+      const result = buildEnrichedArticles(data, FIXED_NOW);
+      expect(result.zennBenchmark).toEqual({
+        medianViews: 150,
+        avgRate: 25 / 300,
+        sampleCount: 2,
+      });
+      expect(result.qiitaBenchmark).toEqual({
+        medianViews: 7000,
+        avgRate: 120 / 14000,
+        sampleCount: 2,
+      });
+
+      const zHigh = result.items.find((a) => a.title === 'Zenn High');
+      const qGiant = result.items.find((a) => a.title === 'Qiita Giant');
+      // Qiitaの10,000累計PVに引っ張られず、Zenn 200 PV は Zenn群の中央値150以上で star 判定
+      expect(zHigh?.quadrant).toBe('star');
+      expect(zHigh?.isReferenceRate).toBe(true);
+      expect(qGiant?.quadrant).toBe('star');
+      expect(qGiant?.isReferenceRate).toBe(false);
+    });
+
+    it('Qiitaの未計測PV(null)と実測0PVを区別し、一部計測時の件数を保持する', () => {
+      const unmeasuredData: DashboardData = {
+        updatedAt: '2026-12-14T00:00:00Z',
+        qiita: {
+          articles: [
+            {
+              id: 'q1',
+              title: 'No PV',
+              url: 'https://qiita.com/luth/items/q1',
+              created_at: '2026-12-01T00:00:00Z',
+              updated_at: '2026-12-01T00:00:00Z',
+              tags: [],
+              likes_count: 5,
+              stocks_count: 2,
+              page_views_count: null,
+              private: false,
+            },
+          ],
+        },
+      };
+      const unmeasuredRow = buildPlatformComparison(unmeasuredData).find(
+        (r) => r.key === 'qiita',
+      );
+      expect(unmeasuredRow?.totalViews).toBeNull();
+      expect(unmeasuredRow?.measuredViewCount).toBe(0);
+      expect(unmeasuredRow?.isReferenceRate).toBe(false);
+
+      const zeroAndPartialData: DashboardData = {
+        updatedAt: '2026-12-14T00:00:00Z',
+        qiita: {
+          articles: [
+            {
+              id: 'q1',
+              title: 'Zero PV',
+              url: 'https://qiita.com/luth/items/q1',
+              created_at: '2026-12-01T00:00:00Z',
+              updated_at: '2026-12-01T00:00:00Z',
+              tags: [],
+              likes_count: 0,
+              stocks_count: 0,
+              page_views_count: 0,
+              private: false,
+            },
+            {
+              id: 'q2',
+              title: 'Null PV',
+              url: 'https://qiita.com/luth/items/q2',
+              created_at: '2026-12-02T00:00:00Z',
+              updated_at: '2026-12-02T00:00:00Z',
+              tags: [],
+              likes_count: 3,
+              stocks_count: 1,
+              page_views_count: null,
+              private: false,
+            },
+          ],
+        },
+      };
+      const partialRow = buildPlatformComparison(zeroAndPartialData).find(
+        (r) => r.key === 'qiita',
+      );
+      expect(partialRow?.totalViews).toBe(0);
+      expect(partialRow?.measuredViewCount).toBe(1);
+      expect(partialRow?.count).toBe(2);
+    });
   });
 
   describe('buildNpmAnalytics', () => {
@@ -301,6 +593,92 @@ describe('analytics engine', () => {
       expect(npm.totalPreviousWeeklyDownloads).toBeNull();
       expect(npm.overallWowPercent).toBeNull();
     });
+
+    it('14行揃っていてもパッケージ間で日付範囲が1日ズレる場合や欠落日がある場合は全体前週比を null にする', () => {
+      const windowA = Array.from({ length: 14 }, (_, i) => ({
+        day: `2026-12-${String(i + 1).padStart(2, '0')}`,
+        downloads: 10,
+      }));
+      const windowShifted = Array.from({ length: 14 }, (_, i) => ({
+        day: `2026-12-${String(i + 2).padStart(2, '0')}`,
+        downloads: 20,
+      }));
+      const shiftedData: DashboardData = {
+        updatedAt: '2026-12-15T00:00:00Z',
+        npm: {
+          packages: [
+            {
+              info: {
+                name: 'pkg-a',
+                version: '1.0.0',
+                description: '',
+                lastPublished: '2026-12-10T00:00:00Z',
+                url: 'https://www.npmjs.com/package/pkg-a',
+              },
+              downloads: {
+                package: 'pkg-a',
+                weeklyDownloads: 70,
+                monthlyDownloads: 140,
+                dailyDownloads: windowA,
+              },
+              packageSize: null,
+            },
+            {
+              info: {
+                name: 'pkg-b',
+                version: '1.0.0',
+                description: '',
+                lastPublished: '2026-12-10T00:00:00Z',
+                url: 'https://www.npmjs.com/package/pkg-b',
+              },
+              downloads: {
+                package: 'pkg-b',
+                weeklyDownloads: 140,
+                monthlyDownloads: 280,
+                dailyDownloads: windowShifted,
+              },
+              packageSize: null,
+            },
+          ],
+        },
+      };
+      const shiftedNpm = buildNpmAnalytics(shiftedData, FIXED_NOW);
+      expect(shiftedNpm.totalWeeklyDownloads).toBe(210);
+      expect(shiftedNpm.totalPreviousWeeklyDownloads).toBeNull();
+      expect(shiftedNpm.overallWowPercent).toBeNull();
+
+      // 1日欠落 (12/05 が抜けて 12/15 まで14行)
+      const gappedWindow = Array.from({ length: 15 }, (_, i) => ({
+        day: `2026-12-${String(i + 1).padStart(2, '0')}`,
+        downloads: 10,
+      })).filter((d) => d.day !== '2026-12-05');
+      const gappedData: DashboardData = {
+        updatedAt: '2026-12-15T00:00:00Z',
+        npm: {
+          packages: [
+            {
+              info: {
+                name: 'pkg-gap',
+                version: '1.0.0',
+                description: '',
+                lastPublished: '2026-12-10T00:00:00Z',
+                url: 'https://www.npmjs.com/package/pkg-gap',
+              },
+              downloads: {
+                package: 'pkg-gap',
+                weeklyDownloads: 70,
+                monthlyDownloads: 140,
+                dailyDownloads: gappedWindow,
+              },
+              packageSize: null,
+            },
+          ],
+        },
+      };
+      const gappedNpm = buildNpmAnalytics(gappedData, FIXED_NOW);
+      expect(gappedNpm.packages[0].wowPercent).toBeNull();
+      expect(gappedNpm.overallWowPercent).toBeNull();
+    });
   });
 
   describe('buildGithubAnalytics', () => {
@@ -329,6 +707,65 @@ describe('analytics engine', () => {
   });
 
   describe('computeCockpitAnalytics', () => {
+    it('Qiita単体PVで判定されたクロスポスト記事のインサイトはQiita URLと媒体名を使う', () => {
+      const data: DashboardData = {
+        updatedAt: '2026-12-14T00:00:00Z',
+        ga4: { pageStats: [] },
+        zenn: {
+          articles: [
+            {
+              id: 1,
+              title: 'Cross Rewrite Target',
+              liked_count: 50,
+              bookmarked_count: 5,
+              published_at: '2026-12-01T00:00:00Z',
+              path: '/luth/articles/cross-rewrite',
+              emoji: '📝',
+            },
+          ],
+        },
+        qiita: {
+          articles: [
+            {
+              id: 'q1',
+              title: 'Cross Rewrite Target',
+              url: 'https://qiita.com/luth/items/q-rewrite',
+              created_at: '2026-12-05T00:00:00Z',
+              updated_at: '2026-12-05T00:00:00Z',
+              tags: [],
+              likes_count: 1,
+              stocks_count: 0,
+              page_views_count: 500,
+              private: false,
+            },
+            {
+              id: 'q2',
+              title: 'Qiita High Rate',
+              url: 'https://qiita.com/luth/items/q-high',
+              created_at: '2026-12-06T00:00:00Z',
+              updated_at: '2026-12-06T00:00:00Z',
+              tags: [],
+              likes_count: 30,
+              stocks_count: 10,
+              page_views_count: 200,
+              private: false,
+            },
+          ],
+        },
+      };
+
+      const analytics = computeCockpitAnalytics(data, FIXED_NOW);
+      const rewriteInsight = analytics.insights.find((i) =>
+        i.title.includes('Cross Rewrite Target'),
+      );
+      expect(rewriteInsight).toBeDefined();
+      expect(rewriteInsight?.externalUrl).toBe(
+        'https://qiita.com/luth/items/q-rewrite',
+      );
+      expect(rewriteInsight?.metricLabel).toContain('Qiita');
+      expect(rewriteInsight?.metricLabel).toContain('累計PV');
+    });
+
     it('クロス投稿の再掲日も含めて直近の公開日から daysSinceLastArticle を算出する', () => {
       const data: DashboardData = {
         updatedAt: '2026-12-14T00:00:00Z',

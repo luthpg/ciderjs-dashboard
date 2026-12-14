@@ -53,7 +53,7 @@ const METRIC_OPTIONS: {
 }[] = [
   { id: 'views', label: 'PV数', color: 'var(--chart-1)' },
   { id: 'likes', label: 'いいね', color: 'var(--chart-2)' },
-  { id: 'likeRate', label: 'いいね率', color: 'var(--chart-3)' },
+  { id: 'likeRate', label: '反応比(参考)', color: 'var(--chart-3)' },
   { id: 'users', label: 'UU数', color: 'var(--chart-4)' },
 ];
 
@@ -205,8 +205,8 @@ export function OverviewTab({ analytics, onNavigateTab }: OverviewTabProps) {
                 記事別パフォーマンス Top 10 (Zenn × GA4)
               </CardTitle>
               <CardDescription className="text-xs">
-                指標を切替えて単一スケールで正確に比較（直近30日 GA4 +
-                累計反応）
+                指標を切替えて単一スケールで比較（直近30日 GA4 PV + 累計反応
+                ※反応比は参考値）
               </CardDescription>
             </div>
             <fieldset
@@ -281,7 +281,7 @@ export function OverviewTab({ analytics, onNavigateTab }: OverviewTabProps) {
                           <span>PV {formatNumber(row.views)}</span>
                           <span>UU {formatNumber(row.users)}</span>
                           <span>♥ {formatNumber(row.likes)}</span>
-                          <span>率 {formatPercent(row.likeRate)}</span>
+                          <span>反応比 {formatPercent(row.likeRate)}</span>
                         </div>
                       </a>
                     );
@@ -350,12 +350,12 @@ export function OverviewTab({ analytics, onNavigateTab }: OverviewTabProps) {
                                   color: 'var(--chart-4)',
                                 },
                                 {
-                                  name: 'Zenn いいね',
+                                  name: 'Zenn 累計いいね',
                                   value: item.likes,
                                   color: 'var(--chart-2)',
                                 },
                                 {
-                                  name: 'いいね率',
+                                  name: '反応比(参考)',
                                   value:
                                     item.likeRate !== null
                                       ? Number((item.likeRate * 100).toFixed(2))
@@ -369,7 +369,7 @@ export function OverviewTab({ analytics, onNavigateTab }: OverviewTabProps) {
                                     ? formatNumber(item.users)
                                     : '—';
                                 }
-                                if (name === 'いいね率') {
+                                if (name === '反応比(参考)') {
                                   return item.likeRate !== null
                                     ? `${val.toFixed(1)}%`
                                     : '—';

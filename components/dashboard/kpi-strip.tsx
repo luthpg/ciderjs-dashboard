@@ -14,7 +14,6 @@ import {
   formatCompactNumber,
   formatDeltaPercent,
   formatNumber,
-  formatPercent,
 } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { CockpitAnalytics, CockpitTab } from '@/types/dashboard';
@@ -95,7 +94,7 @@ export function KpiStrip({ analytics, onNavigate }: KpiStripProps) {
             </span>
             <span aria-hidden="true">·</span>
             <span className="font-mono tabular-nums">
-              率 {formatPercent(articles.avgLikeRate)}
+              平均 {articles.avgLikesPerArticle.toFixed(1)}/本
             </span>
           </div>
         </button>

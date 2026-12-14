@@ -106,13 +106,34 @@ export function ArticlesTab({ analytics }: ArticlesTabProps) {
   const [sortAnnouncement, setSortAnnouncement] = useState('');
 
   const { articles } = analytics;
+  const hasZennScatter = articles.zennBenchmark.sampleCount > 0;
+  const hasQiitaScatter = articles.qiitaBenchmark.sampleCount > 0;
+  const [scatterPlatform, setScatterPlatform] = useState<'Zenn' | 'Qiita'>(
+    hasZennScatter ? 'Zenn' : 'Qiita',
+  );
+  const activeScatterPlatform: 'Zenn' | 'Qiita' =
+    scatterPlatform === 'Zenn' && !hasZennScatter && hasQiitaScatter
+      ? 'Qiita'
+      : scatterPlatform === 'Qiita' && !hasQiitaScatter && hasZennScatter
+        ? 'Zenn'
+        : scatterPlatform;
+  const activeBenchmark =
+    activeScatterPlatform === 'Zenn'
+      ? articles.zennBenchmark
+      : articles.qiitaBenchmark;
+
   const topTags = articles.tags.slice(0, 10);
   const maxTagLikes = Math.max(1, ...topTags.map((t) => t.totalLikes));
 
   const scatterPoints = useMemo(
     () =>
       articles.items
-        .filter((a) => a.likeRate !== null && a.rateViews > 0)
+        .filter(
+          (a) =>
+            a.ratePlatform === activeScatterPlatform &&
+            a.likeRate !== null &&
+            a.rateViews > 0,
+        )
         .map((a) => ({
           id: a.id,
           title: a.title,
@@ -120,9 +141,10 @@ export function ArticlesTab({ analytics }: ArticlesTabProps) {
           likes: a.rateLikes,
           stocks: a.totalStocks,
           likeRate: a.likeRate,
+          isReferenceRate: a.isReferenceRate,
           quadrant: a.quadrant,
         })),
-    [articles.items],
+    [articles.items, activeScatterPlatform],
   );
 
   const handleSort = (key: ArticleSortKey) => {
@@ -228,7 +250,7 @@ export function ArticlesTab({ analytics }: ArticlesTabProps) {
               ) : null}
             </CardTitle>
             <CardDescription className="text-xs">
-              媒体ごとの反応効率・平均いいね比較
+              媒体ごとの反応比較（Zenn: 30日PV参考比 / Qiita: 累計PV）
             </CardDescription>
           </CardHeader>
           <CardContent className="px-4">
@@ -268,14 +290,29 @@ export function ArticlesTab({ analytics }: ArticlesTabProps) {
                     </div>
                     <div className="text-right">
                       <span className="block text-[10px] text-muted-foreground">
-                        PV / いいね率
+                        {row.isReferenceRate
+                          ? '30日PV / 反応比(参考)'
+                          : '累計PV / いいね率'}
                       </span>
-                      <span className="font-mono font-semibold tabular-nums">
+                      <span
+                        className="font-mono font-semibold tabular-nums"
+                        title={
+                          row.totalViews === null
+                            ? 'PV 未取得'
+                            : `PV 計測済み ${row.measuredViewCount}/${row.count}件の合計`
+                        }
+                      >
                         {formatCompactNumber(row.totalViews)}
                       </span>
                       <span className="ml-1 font-mono text-[10px] tabular-nums text-muted-foreground">
-                        {formatPercent(row.avgLikeRate)}
+                        / {formatPercent(row.avgLikeRate)}
                       </span>
+                      {row.measuredViewCount > 0 &&
+                      row.measuredViewCount < row.count ? (
+                        <span className="block font-mono text-[10px] tabular-nums text-muted-foreground">
+                          計測 {row.measuredViewCount}/{row.count}件
+                        </span>
+                      ) : null}
                     </div>
                   </div>
                 </div>
@@ -360,15 +397,60 @@ export function ArticlesTab({ analytics }: ArticlesTabProps) {
           </CardContent>
         </Card>
 
-        {/* 3. PV vs Likes 4-Quadrant Analysis */}
+        {/* 3. PV vs Likes 4-Quadrant Analysis (Separated by Platform Group) */}
         <Card className="gap-3 py-4 shadow-2xs lg:col-span-4">
           <CardHeader className="px-4">
-            <CardTitle className="text-sm font-semibold">
-              PV × いいね 4象限診断
-            </CardTitle>
+            <div className="flex items-center justify-between gap-2">
+              <CardTitle className="text-sm font-semibold">
+                PV × 反応 4象限診断
+              </CardTitle>
+              {hasZennScatter && hasQiitaScatter ? (
+                <fieldset
+                  className="m-0 flex items-center gap-1 border-0 p-0"
+                  aria-label="散布図の対象媒体を切替"
+                >
+                  {(
+                    [
+                      ['Zenn', 'Zenn(30日)'],
+                      ['Qiita', 'Qiita(累計)'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={activeScatterPlatform === key}
+                      onClick={() => setScatterPlatform(key)}
+                      className={cn(
+                        'rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors',
+                        activeScatterPlatform === key
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'border-border bg-background text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </fieldset>
+              ) : null}
+            </div>
             <CardDescription className="text-xs">
-              中央値 PV {formatNumber(articles.medianViews)} · 平均いいね率{' '}
-              {formatPercent(articles.avgLikeRate)}
+              {activeBenchmark.sampleCount > 0 ? (
+                activeScatterPlatform === 'Zenn' ? (
+                  <>
+                    Zenn 30日PV 中央値{' '}
+                    {formatNumber(activeBenchmark.medianViews)} ·
+                    基準反応比(参考) {formatPercent(activeBenchmark.avgRate)}
+                  </>
+                ) : (
+                  <>
+                    Qiita 累計PV 中央値{' '}
+                    {formatNumber(activeBenchmark.medianViews)} · 基準いいね率{' '}
+                    {formatPercent(activeBenchmark.avgRate)}
+                  </>
+                )
+              ) : (
+                '比較可能なPV・反応比データがありません'
+              )}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 px-4">
@@ -421,7 +503,9 @@ export function ArticlesTab({ analytics }: ArticlesTabProps) {
                     <XAxis
                       type="number"
                       dataKey="views"
-                      name="PV"
+                      name={
+                        activeScatterPlatform === 'Zenn' ? '30日PV' : '累計PV'
+                      }
                       tickLine={false}
                       axisLine={false}
                       tick={{ fill: 'var(--muted-foreground)', fontSize: 10 }}
@@ -436,9 +520,9 @@ export function ArticlesTab({ analytics }: ArticlesTabProps) {
                       tick={{ fill: 'var(--muted-foreground)', fontSize: 10 }}
                     />
                     <ZAxis range={[44, 44]} />
-                    {articles.medianViews > 0 ? (
+                    {activeBenchmark.medianViews > 0 ? (
                       <ReferenceLine
-                        x={articles.medianViews}
+                        x={activeBenchmark.medianViews}
                         stroke="var(--muted-foreground)"
                         strokeDasharray="3 3"
                         strokeOpacity={0.6}
@@ -451,23 +535,32 @@ export function ArticlesTab({ analytics }: ArticlesTabProps) {
                           | (typeof scatterPoints)[number]
                           | undefined;
                         if (!active || !pt) return null;
+                        const pvLabel = pt.isReferenceRate
+                          ? '30日 PV'
+                          : '累計 PV';
+                        const likesLabel = pt.isReferenceRate
+                          ? 'Zenn 累計いいね'
+                          : 'Qiita 累計いいね';
+                        const rateLabel = pt.isReferenceRate
+                          ? '反応比(参考)'
+                          : 'いいね率';
                         return (
                           <CockpitTooltip
                             active
                             label={pt.title}
                             payload={[
                               {
-                                name: 'PV',
+                                name: pvLabel,
                                 value: pt.views,
                                 color: 'var(--chart-1)',
                               },
                               {
-                                name: 'いいね',
+                                name: likesLabel,
                                 value: pt.likes,
                                 color: 'var(--chart-2)',
                               },
                               {
-                                name: 'いいね率',
+                                name: rateLabel,
                                 value:
                                   pt.likeRate !== null
                                     ? Number((pt.likeRate * 100).toFixed(2))
@@ -476,7 +569,7 @@ export function ArticlesTab({ analytics }: ArticlesTabProps) {
                               },
                             ]}
                             valueFormatter={(val, name) =>
-                              name === 'いいね率'
+                              name === rateLabel
                                 ? `${val.toFixed(1)}% (${QUADRANT_META[pt.quadrant].label})`
                                 : formatNumber(val)
                             }
@@ -498,7 +591,7 @@ export function ArticlesTab({ analytics }: ArticlesTabProps) {
               </div>
             ) : (
               <p className="py-10 text-center text-xs text-muted-foreground">
-                PV 計測対象の記事がありません。
+                比較可能なPV・反応比を持つ記事がありません。
               </p>
             )}
           </CardContent>
@@ -610,7 +703,7 @@ export function ArticlesTab({ analytics }: ArticlesTabProps) {
               >
                 <option value="views">PV</option>
                 <option value="likes">いいね</option>
-                <option value="likeRate">いいね率</option>
+                <option value="likeRate">反応比 / いいね率</option>
                 <option value="stocks">ストック</option>
                 <option value="date">公開 / 更新日</option>
                 <option value="title">タイトル</option>
@@ -705,12 +798,12 @@ export function ArticlesTab({ analytics }: ArticlesTabProps) {
                       />
                       <SortableTableHead
                         columnKey="likeRate"
-                        label="いいね率"
+                        label="反応比"
                         activeKey={sortKey}
                         direction={sortDir}
                         onSort={handleSort}
                         align="right"
-                        className="w-[88px]"
+                        className="w-[100px]"
                       />
                       <SortableTableHead
                         columnKey="date"
@@ -813,7 +906,16 @@ export function ArticlesTab({ analytics }: ArticlesTabProps) {
                           <TableCell className="py-2.5 text-right font-mono text-xs tabular-nums text-muted-foreground">
                             {formatNumber(art.totalStocks)}
                           </TableCell>
-                          <TableCell className="py-2.5 text-right font-mono text-xs tabular-nums">
+                          <TableCell
+                            className="py-2.5 text-right font-mono text-xs tabular-nums"
+                            title={
+                              art.likeRate === null
+                                ? '同一媒体のPVデータがないか、期間混在の重複投稿のため未算出'
+                                : art.isReferenceRate
+                                  ? 'Zenn 参考比: 累計いいね ÷ 直近30日 GA4 PV'
+                                  : 'Qiita いいね率: 累計いいね ÷ 累計PV'
+                            }
+                          >
                             <span
                               className={cn(
                                 art.quadrant === 'rewrite' &&
@@ -826,6 +928,11 @@ export function ArticlesTab({ analytics }: ArticlesTabProps) {
                             >
                               {formatPercent(art.likeRate)}
                             </span>
+                            {art.likeRate !== null && art.isReferenceRate ? (
+                              <span className="ml-0.5 font-sans text-[9px] text-muted-foreground">
+                                参考
+                              </span>
+                            ) : null}
                           </TableCell>
                           <TableCell className="py-2.5 text-right font-mono text-xs tabular-nums text-muted-foreground">
                             {formatShortDate(art.date)}
@@ -935,7 +1042,7 @@ function ArticleMobileCard({
         </div>
         <div>
           <span className="block text-[10px] text-muted-foreground">
-            いいね率
+            {article.isReferenceRate ? '反応比(参考)' : 'いいね率'}
           </span>
           <span className="font-mono text-xs font-semibold tabular-nums">
             {formatPercent(article.likeRate)}

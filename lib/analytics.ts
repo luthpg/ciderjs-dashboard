@@ -21,6 +21,7 @@ import type {
   MonthlyCadencePoint,
   NpmAnalyticsSummary,
   NpmDailySeriesPoint,
+  PlatformQuadrantBenchmark,
   PlatformSummaryRow,
   RepoFreshness,
   TagPerformance,
@@ -36,6 +37,7 @@ const NPM_MIN_WEEKLY_FOR_ALERT = 10;
 const STALE_DAYS_THRESHOLD = 180;
 const ACTIVE_DAYS_THRESHOLD = 30;
 const ARTICLE_CADENCE_WARN_DAYS = 30;
+const MS_PER_DAY = 86_400_000;
 
 /**
  * ページパスからクエリ・ハッシュ・末尾スラッシュを取り除いて正規化する
@@ -113,6 +115,12 @@ function normalizeKey(value: string): string {
   return value.trim().toLowerCase();
 }
 
+function normalizeUrlKey(value: string | undefined | null): string | null {
+  if (!value) return null;
+  const trimmed = value.trim().replace(/\/+$/, '').toLowerCase();
+  return trimmed || null;
+}
+
 function median(values: number[]): number {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);
@@ -122,25 +130,39 @@ function median(values: number[]): number {
     : sorted[mid];
 }
 
+interface LaprasTitleTagEntry {
+  url: string | null;
+  tags: string[];
+  count: number;
+}
+
 function buildLaprasTagLookup(portfolio?: LaprasPortfolio) {
-  const byUrl = new Map<string, string[]>();
-  const byTitle = new Map<string, string[]>();
+  const zennByUrl = new Map<string, string[]>();
+  const zennByTitle = new Map<string, LaprasTitleTagEntry>();
 
   for (const item of portfolio?.zenn_articles ?? []) {
-    if (!item.tags?.length) continue;
-    if (item.url) byUrl.set(normalizeKey(item.url), item.tags);
-    if (item.title) byTitle.set(normalizeKey(item.title), item.tags);
-  }
+    const urlKey = normalizeUrlKey(item.url);
+    const titleKey = item.title ? normalizeKey(item.title) : null;
+    const tags = item.tags ?? [];
 
-  for (const item of portfolio?.qiita_articles ?? []) {
-    if (!item.tags?.length) continue;
-    if (item.url) byUrl.set(normalizeKey(item.url), item.tags);
-    if (item.title && !byTitle.has(normalizeKey(item.title))) {
-      byTitle.set(normalizeKey(item.title), item.tags);
+    if (urlKey && tags.length > 0) {
+      zennByUrl.set(urlKey, tags);
+    }
+    if (titleKey) {
+      const existing = zennByTitle.get(titleKey);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        zennByTitle.set(titleKey, {
+          url: urlKey,
+          tags,
+          count: 1,
+        });
+      }
     }
   }
 
-  return { byUrl, byTitle };
+  return { zennByUrl, zennByTitle };
 }
 
 function dedupeTags(tags: string[]): string[] {
@@ -156,6 +178,71 @@ function dedupeTags(tags: string[]): string[] {
     }
   }
   return result;
+}
+
+function computeBenchmarkForPool(
+  pool: { rateViews: number; rateLikes: number }[],
+): PlatformQuadrantBenchmark {
+  if (pool.length === 0) {
+    return { medianViews: 0, avgRate: null, sampleCount: 0 };
+  }
+  const medianViews = median(pool.map((a) => a.rateViews));
+  const weightedPool = pool.filter((a) => a.rateViews >= 20);
+  const activePool = weightedPool.length > 0 ? weightedPool : pool;
+  const sumViews = activePool.reduce((s, a) => s + a.rateViews, 0);
+  const sumLikes = activePool.reduce((s, a) => s + a.rateLikes, 0);
+  return {
+    medianViews,
+    avgRate: sumViews > 0 ? sumLikes / sumViews : null,
+    sampleCount: pool.length,
+  };
+}
+
+/**
+ * YYYY-MM-DD を UTC 日次タイムスタンプへ厳密パースする
+ */
+function parseIsoDayUtc(day: string): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const date = Number(match[3]);
+  const utc = Date.UTC(year, month - 1, date);
+  const check = new Date(utc);
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== date
+  ) {
+    return null;
+  }
+  return utc;
+}
+
+/**
+ * 末尾14件が重複・欠落のない連続14暦日であるか検証し、当週7日・前週7日・日付署名を返す
+ */
+function extractConsecutive14Days(
+  daily: { day: string; downloads: number }[],
+): { curr7: number; prev7: number; dateSignature: string } | null {
+  if (daily.length < 14) return null;
+  const window14 = daily.slice(-14);
+  let prevTs: number | null = null;
+
+  for (const entry of window14) {
+    const ts = parseIsoDayUtc(entry.day);
+    if (ts === null) return null;
+    if (prevTs !== null && ts - prevTs !== MS_PER_DAY) {
+      return null;
+    }
+    prevTs = ts;
+  }
+
+  const prev7 = window14.slice(0, 7).reduce((s, d) => s + d.downloads, 0);
+  const curr7 = window14.slice(7, 14).reduce((s, d) => s + d.downloads, 0);
+  const dateSignature = window14.map((d) => d.day.trim()).join(',');
+
+  return { curr7, prev7, dateSignature };
 }
 
 interface RawMergedArticle {
@@ -178,6 +265,7 @@ interface RawMergedArticle {
  * Zenn記事・Zenn Book・Qiita記事を統合し、GA4 PV/UU と LAPRAS タグをエンリッチ
  * - 同一媒体内は元IDで独立保持し、意図しないタイトル重複統合を防止
  * - Zenn記事とQiita記事の間で正規化タイトル候補が一意な場合のみクロスポスト名寄せ
+ * - 4象限診断の基準値（中央値PV・加重平均反応比）は Zenn系(30日PV) と Qiita系(累計PV) で母集団を分離して算出
  */
 export function buildEnrichedArticles(
   data: DashboardData,
@@ -186,6 +274,8 @@ export function buildEnrichedArticles(
   items: EnrichedArticle[];
   medianViews: number;
   avgLikeRate: number | null;
+  zennBenchmark: PlatformQuadrantBenchmark;
+  qiitaBenchmark: PlatformQuadrantBenchmark;
   quadrantCounts: Record<ArticleQuadrant, number>;
 } {
   const pageStats = data.ga4?.pageStats ?? [];
@@ -195,7 +285,7 @@ export function buildEnrichedArticles(
   const zennBooks = data.zenn?.books ?? [];
   const qiitaArticles = data.qiita?.articles ?? [];
 
-  // 媒体間のタイトル一意性カウント（候補が一意な場合のみ名寄せするため）
+  // 媒体間のタイトル一意性カウント（候補が一意な場合のみ名寄せ・タイトル補完するため）
   const zennTitleCounts = new Map<string, number>();
   for (const a of zennArticles) {
     const k = normalizeKey(a.title);
@@ -216,13 +306,26 @@ export function buildEnrichedArticles(
     const title = article.title.trim();
     const normTitle = normalizeKey(title);
     const url = `https://zenn.dev${article.path}`;
+    const normUrl = normalizeUrlKey(url);
     const ga = matchGa4Stats(pageStats, article.path, {
       includeSubpaths: false,
     });
-    const enrichedTags =
-      laprasTags.byUrl.get(normalizeKey(url)) ??
-      laprasTags.byTitle.get(normTitle) ??
-      [];
+
+    // URL 一致を最優先し、タイトル補完は Zenn 側・LAPRAS 側ともに候補が一意かつ URL が矛盾しない場合のみ
+    let enrichedTags =
+      (normUrl ? laprasTags.zennByUrl.get(normUrl) : undefined) ?? [];
+    if (enrichedTags.length === 0 && zennTitleCounts.get(normTitle) === 1) {
+      const titleCandidate = laprasTags.zennByTitle.get(normTitle);
+      if (
+        titleCandidate &&
+        titleCandidate.count === 1 &&
+        titleCandidate.tags.length > 0 &&
+        (!titleCandidate.url || !normUrl || titleCandidate.url === normUrl)
+      ) {
+        enrichedTags = titleCandidate.tags;
+      }
+    }
+
     const likes = article.liked_count ?? 0;
 
     const entry: RawMergedArticle = {
@@ -361,13 +464,12 @@ export function buildEnrichedArticles(
     const stockToLikeRatio = totalLikes > 0 ? totalStocks / totalLikes : null;
     const uniqueTypes = new Set(raw.platforms.map((p) => p.type));
 
-    // Zenn 単体のいいね率 (Overview の Zenn × GA4 ランキング用)
+    // Zenn 単体の反応比 (参考値: 累計いいね ÷ 直近30日 GA4 PV)
     const zennLikeRate =
       raw.zennViews > 0 ? raw.zennLikes / raw.zennViews : null;
 
-    // 記事のいいね率: 分子(いいね)と分母(PV)を同一媒体・同一集計期間に揃えられる場合のみ算出
-    // - PVがある媒体が1種類だけの場合: その媒体の likes / views を使用 (別媒体のいいねを混入しない)
-    // - Zenn(30日GA4 PV)とQiita(累計PV)の両方にPVがある場合: 集計期間が異なるため rate は null とする
+    // 記事の反応比: PV がある媒体が1種類だけの場合のみその媒体の likes / views を採用
+    // (Zenn=30日GA4 PV参考値 / Qiita=累計PVいいね率。両媒体にPVがある重複投稿は期間混在のため null)
     const matchedPlatforms = raw.platforms.filter(
       (p) => p.views !== null && p.views > 0,
     );
@@ -384,6 +486,8 @@ export function buildEnrichedArticles(
       rateViews = matchedPlatforms.reduce((s, p) => s + (p.views ?? 0), 0);
       likeRate = rateViews > 0 ? rateLikes / rateViews : null;
     }
+
+    const isReferenceRate = ratePlatform === 'Zenn';
 
     return {
       id: raw.id,
@@ -407,6 +511,7 @@ export function buildEnrichedArticles(
       totalViews,
       hasViews: raw.hasViews || totalViews > 0,
       likeRate,
+      isReferenceRate,
       rateLikes,
       rateViews,
       ratePlatform,
@@ -414,27 +519,22 @@ export function buildEnrichedArticles(
     };
   });
 
-  // 中央値 PV と加重平均いいね率（PVと分子・分母が揃っている記事母集団で算出）
-  const viewsPool = prelim
-    .filter((a) => a.likeRate !== null && a.rateViews > 0)
-    .map((a) => a.rateViews);
-  const fallbackViewsPool = prelim
-    .filter((a) => a.totalViews > 0)
-    .map((a) => a.totalViews);
-  const medianViews = median(
-    viewsPool.length > 0 ? viewsPool : fallbackViewsPool,
+  // 媒体グループ別に母集団基準を分離 (Zenn 30日PV系 vs Qiita 累計PV系を混ぜない)
+  const zennPool = prelim.filter(
+    (a) => a.ratePlatform === 'Zenn' && a.likeRate !== null && a.rateViews > 0,
+  );
+  const qiitaPool = prelim.filter(
+    (a) => a.ratePlatform === 'Qiita' && a.likeRate !== null && a.rateViews > 0,
   );
 
-  const benchmarkPool = prelim.filter(
-    (a) => a.likeRate !== null && a.rateViews >= 20,
-  );
-  const activePool =
-    benchmarkPool.length > 0
-      ? benchmarkPool
-      : prelim.filter((a) => a.likeRate !== null && a.rateViews > 0);
-  const poolViews = activePool.reduce((s, a) => s + a.rateViews, 0);
-  const poolLikes = activePool.reduce((s, a) => s + a.rateLikes, 0);
-  const avgLikeRate = poolViews > 0 ? poolLikes / poolViews : null;
+  const zennBenchmark = computeBenchmarkForPool(zennPool);
+  const qiitaBenchmark = computeBenchmarkForPool(qiitaPool);
+
+  // 後方互換・代表ベンチマーク (Zenn 優先、なければ Qiita)
+  const primaryBenchmark =
+    zennBenchmark.sampleCount > 0 ? zennBenchmark : qiitaBenchmark;
+  const medianViews = primaryBenchmark.medianViews;
+  const avgLikeRate = primaryBenchmark.avgRate;
 
   const quadrantCounts: Record<ArticleQuadrant, number> = {
     star: 0,
@@ -446,13 +546,25 @@ export function buildEnrichedArticles(
   const items: EnrichedArticle[] = prelim
     .map((item) => {
       let quadrant: ArticleQuadrant = 'growing';
-      if (avgLikeRate !== null && item.likeRate !== null && medianViews > 0) {
-        const isHighViews = item.rateViews >= medianViews;
-        const isHighRate = item.likeRate >= avgLikeRate;
+      const bench =
+        item.ratePlatform === 'Zenn'
+          ? zennBenchmark
+          : item.ratePlatform === 'Qiita'
+            ? qiitaBenchmark
+            : null;
+
+      if (
+        bench &&
+        bench.avgRate !== null &&
+        item.likeRate !== null &&
+        bench.medianViews > 0
+      ) {
+        const isHighViews = item.rateViews >= bench.medianViews;
+        const isHighRate = item.likeRate >= bench.avgRate;
         if (isHighViews && isHighRate) {
           quadrant = 'star';
         } else if (
-          item.rateViews >= Math.max(medianViews, REWRITE_MIN_VIEWS) &&
+          item.rateViews >= Math.max(bench.medianViews, REWRITE_MIN_VIEWS) &&
           !isHighRate
         ) {
           quadrant = 'rewrite';
@@ -473,12 +585,20 @@ export function buildEnrichedArticles(
       return db - da;
     });
 
-  return { items, medianViews, avgLikeRate, quadrantCounts };
+  return {
+    items,
+    medianViews,
+    avgLikeRate,
+    zennBenchmark,
+    qiitaBenchmark,
+    quadrantCounts,
+  };
 }
 
 /**
  * プラットフォーム別比較サマリー (Zenn 記事 / Zenn Book / Qiita 記事)
- * - avgLikeRate は PV が取得できた記事だけの likes / views で算出（未取得記事のいいねを混入しない）
+ * - 計測済み記事が 0 件の場合は totalViews を null にし、実測 0 件と区別
+ * - avgLikeRate は PV が取得できた記事だけの likes / views で算出
  */
 export function buildPlatformComparison(
   data: DashboardData,
@@ -489,6 +609,7 @@ export function buildPlatformComparison(
   let zennArticleViews = 0;
   let zennArticleLikes = 0;
   let zennArticleStocks = 0;
+  let zennArticleMeasuredCount = 0;
   let zennArticleMatchedLikes = 0;
   let zennArticleMatchedViews = 0;
   for (const a of zennArticles) {
@@ -496,26 +617,33 @@ export function buildPlatformComparison(
     zennArticleLikes += likes;
     zennArticleStocks += a.bookmarked_count ?? 0;
     const ga = matchGa4Stats(pageStats, a.path, { includeSubpaths: false });
-    zennArticleViews += ga.views;
-    if (ga.views > 0) {
-      zennArticleMatchedLikes += likes;
-      zennArticleMatchedViews += ga.views;
+    if (ga.matched) {
+      zennArticleMeasuredCount += 1;
+      zennArticleViews += ga.views;
+      if (ga.views > 0) {
+        zennArticleMatchedLikes += likes;
+        zennArticleMatchedViews += ga.views;
+      }
     }
   }
 
   const zennBooks = data.zenn?.books ?? [];
   let zennBookViews = 0;
   let zennBookLikes = 0;
+  let zennBookMeasuredCount = 0;
   let zennBookMatchedLikes = 0;
   let zennBookMatchedViews = 0;
   for (const b of zennBooks) {
     const likes = b.liked_count ?? 0;
     zennBookLikes += likes;
     const ga = matchGa4Stats(pageStats, b.path, { includeSubpaths: true });
-    zennBookViews += ga.views;
-    if (ga.views > 0) {
-      zennBookMatchedLikes += likes;
-      zennBookMatchedViews += ga.views;
+    if (ga.matched) {
+      zennBookMeasuredCount += 1;
+      zennBookViews += ga.views;
+      if (ga.views > 0) {
+        zennBookMatchedLikes += likes;
+        zennBookMatchedViews += ga.views;
+      }
     }
   }
 
@@ -523,17 +651,20 @@ export function buildPlatformComparison(
   let qiitaLikes = 0;
   let qiitaStocks = 0;
   let qiitaViews = 0;
+  let qiitaMeasuredCount = 0;
   let qiitaMatchedLikes = 0;
   let qiitaMatchedViews = 0;
   for (const q of qiitaArticles) {
     const likes = q.likes_count ?? 0;
-    const views = q.page_views_count ?? 0;
     qiitaLikes += likes;
     qiitaStocks += q.stocks_count ?? 0;
-    qiitaViews += views;
-    if (views > 0) {
-      qiitaMatchedLikes += likes;
-      qiitaMatchedViews += views;
+    if (typeof q.page_views_count === 'number') {
+      qiitaMeasuredCount += 1;
+      qiitaViews += q.page_views_count;
+      if (q.page_views_count > 0) {
+        qiitaMatchedLikes += likes;
+        qiitaMatchedViews += q.page_views_count;
+      }
     }
   }
 
@@ -546,11 +677,13 @@ export function buildPlatformComparison(
       avgLikes:
         zennArticles.length > 0 ? zennArticleLikes / zennArticles.length : 0,
       totalStocks: zennArticleStocks,
-      totalViews: zennArticleViews,
+      totalViews: zennArticleMeasuredCount > 0 ? zennArticleViews : null,
+      measuredViewCount: zennArticleMeasuredCount,
       avgLikeRate:
         zennArticleMatchedViews > 0
           ? zennArticleMatchedLikes / zennArticleMatchedViews
           : null,
+      isReferenceRate: true,
     },
     {
       platform: 'Zenn Book',
@@ -559,11 +692,13 @@ export function buildPlatformComparison(
       totalLikes: zennBookLikes,
       avgLikes: zennBooks.length > 0 ? zennBookLikes / zennBooks.length : 0,
       totalStocks: 0,
-      totalViews: zennBookViews,
+      totalViews: zennBookMeasuredCount > 0 ? zennBookViews : null,
+      measuredViewCount: zennBookMeasuredCount,
       avgLikeRate:
         zennBookMatchedViews > 0
           ? zennBookMatchedLikes / zennBookMatchedViews
           : null,
+      isReferenceRate: true,
     },
     {
       platform: 'Qiita 記事',
@@ -573,9 +708,11 @@ export function buildPlatformComparison(
       avgLikes:
         qiitaArticles.length > 0 ? qiitaLikes / qiitaArticles.length : 0,
       totalStocks: qiitaStocks,
-      totalViews: qiitaViews,
+      totalViews: qiitaMeasuredCount > 0 ? qiitaViews : null,
+      measuredViewCount: qiitaMeasuredCount,
       avgLikeRate:
         qiitaMatchedViews > 0 ? qiitaMatchedLikes / qiitaMatchedViews : null,
+      isReferenceRate: false,
     },
   ];
 }
@@ -761,7 +898,7 @@ export function buildGa4Analytics(data: DashboardData): Ga4AnalyticsSummary {
 
 /**
  * npm 30日推移・WoW成長率・バンドルサイズ分析
- * - 全体の前週比は全パッケージで当週・前週(14日分以上)が揃っている場合のみ算出
+ * - 全体の前週比は全パッケージで重複・欠落のない同一の14暦日が揃った場合のみ算出
  */
 export function buildNpmAnalytics(
   data: DashboardData,
@@ -777,6 +914,7 @@ export function buildNpmAnalytics(
   let comparableCurrWeeklySum = 0;
   let comparablePrevWeeklySum = 0;
   let comparableCount = 0;
+  const dateSignatures = new Set<string>();
   const dayMap = new Map<string, Record<string, number>>();
 
   const packages: EnrichedNpmPackage[] = rawPackages.map((pkg) => {
@@ -794,9 +932,9 @@ export function buildNpmAnalytics(
     let wowDelta: number | null = null;
     let wowPercent: number | null = null;
 
-    if (daily.length >= 14) {
-      const curr7 = daily.slice(-7).reduce((s, d) => s + d.downloads, 0);
-      const prev7 = daily.slice(-14, -7).reduce((s, d) => s + d.downloads, 0);
+    const window14 = extractConsecutive14Days(daily);
+    if (window14) {
+      const { curr7, prev7, dateSignature } = window14;
       previousWeeklyDownloads = prev7;
       wowDelta = curr7 - prev7;
       wowPercent =
@@ -804,6 +942,7 @@ export function buildNpmAnalytics(
       comparableCurrWeeklySum += curr7;
       comparablePrevWeeklySum += prev7;
       comparableCount += 1;
+      dateSignatures.add(dateSignature);
     }
 
     totalWeeklyDownloads += weeklyDownloads;
@@ -884,9 +1023,11 @@ export function buildNpmAnalytics(
     .map((p) => p.publishSize)
     .filter((v): v is number => v !== null);
 
-  // 全パッケージの前週分が揃っている場合のみ全体 WoW を算出
+  // 全パッケージが同一の連続14暦日で揃っている場合のみ全体 WoW を算出
   const allPackagesComparable =
-    packages.length > 0 && comparableCount === packages.length;
+    packages.length > 0 &&
+    comparableCount === packages.length &&
+    dateSignatures.size === 1;
   const totalPreviousWeeklyDownloads = allPackagesComparable
     ? comparablePrevWeeklySum
     : null;
@@ -1046,6 +1187,33 @@ export function buildLaprasAnalytics(
   };
 }
 
+function resolveInsightArticleMeta(art: EnrichedArticle): {
+  url: string;
+  platformTag: string;
+  pvLabel: string;
+  rateLabel: string;
+} {
+  const matchedPlatform = art.ratePlatform
+    ? art.platforms.find((p) => p.type === art.ratePlatform)
+    : undefined;
+  const url = matchedPlatform?.url ?? art.primaryUrl;
+
+  if (art.ratePlatform === 'Qiita') {
+    return {
+      url,
+      platformTag: 'Qiita',
+      pvLabel: `累計PV ${formatNumber(art.rateViews)}`,
+      rateLabel: `いいね率 ${formatPercent(art.likeRate)}`,
+    };
+  }
+  return {
+    url,
+    platformTag: 'Zenn(参考)',
+    pvLabel: `30日PV ${formatNumber(art.rateViews)}`,
+    rateLabel: `反応比 ${formatPercent(art.likeRate)}`,
+  };
+}
+
 /**
  * 運用アクションに繋がる決定論的インサイトを自動抽出
  */
@@ -1057,43 +1225,45 @@ export function buildActionableInsights(
 ): ActionableInsight[] {
   const insights: ActionableInsight[] = [];
 
-  // 1. リライト候補 (高PV × 低いいね率)
+  // 1. リライト候補 (高PV × 低反応比)
   const rewriteCandidates = articles
     .filter((a) => a.quadrant === 'rewrite')
     .sort((a, b) => b.rateViews - a.rateViews)
     .slice(0, 3);
 
   for (const art of rewriteCandidates) {
+    const meta = resolveInsightArticleMeta(art);
     insights.push({
       id: `rewrite-${art.id}`,
       category: 'article',
       severity: 'opportunity',
       title: `リライト候補: ${art.title}`,
       detail:
-        '流入は多い一方でいいね率が平均未満です。冒頭構成・コード例・まとめの改善で反応向上が見込めます。',
-      metricLabel: `PV ${formatNumber(art.rateViews)} · いいね率 ${formatPercent(art.likeRate)}`,
+        '流入は多い一方で同媒体内の基準より反応比が低めです。冒頭構成・コード例・まとめの改善で反応向上が見込めます。',
+      metricLabel: `${meta.platformTag} · ${meta.pvLabel} · ${meta.rateLabel}`,
       targetTab: 'articles',
-      externalUrl: art.primaryUrl,
+      externalUrl: meta.url,
     });
   }
 
-  // 2. 再拡散・タイトル改善候補 (高いいね率 × 低PV)
+  // 2. 再拡散・タイトル改善候補 (高反応比 × 低PV)
   const promoteCandidates = articles
     .filter((a) => a.quadrant === 'promote')
     .sort((a, b) => (b.likeRate ?? 0) - (a.likeRate ?? 0))
     .slice(0, 2);
 
   for (const art of promoteCandidates) {
+    const meta = resolveInsightArticleMeta(art);
     insights.push({
       id: `promote-${art.id}`,
       category: 'article',
       severity: 'momentum',
       title: `再拡散候補: ${art.title}`,
       detail:
-        '読者反応率が高い隠れた良記事です。SNS 再シェアやタイトル・導入の検索最適化が効果的です。',
-      metricLabel: `いいね率 ${formatPercent(art.likeRate)} · PV ${formatNumber(art.rateViews)}`,
+        '読者反応が高い隠れた良記事です。SNS 再シェアやタイトル・導入の検索最適化が効果的です。',
+      metricLabel: `${meta.platformTag} · ${meta.rateLabel} · ${meta.pvLabel}`,
       targetTab: 'articles',
-      externalUrl: art.primaryUrl,
+      externalUrl: meta.url,
     });
   }
 
@@ -1210,8 +1380,14 @@ export function computeCockpitAnalytics(
   now: Date = new Date(),
 ): CockpitAnalytics {
   const ga4 = buildGa4Analytics(data);
-  const { items, medianViews, avgLikeRate, quadrantCounts } =
-    buildEnrichedArticles(data, now);
+  const {
+    items,
+    medianViews,
+    avgLikeRate,
+    zennBenchmark,
+    qiitaBenchmark,
+    quadrantCounts,
+  } = buildEnrichedArticles(data, now);
   const platformComparison = buildPlatformComparison(data);
   const tags = buildTagAnalytics(items);
   const monthlyCadence = buildMonthlyCadence(data, now, 12);
@@ -1260,6 +1436,8 @@ export function computeCockpitAnalytics(
       crossPostedCount,
       medianViews,
       avgLikeRate,
+      zennBenchmark,
+      qiitaBenchmark,
       quadrantCounts,
       platformComparison,
       tags,

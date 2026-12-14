@@ -92,7 +92,7 @@ export function InsightsPanel({ insights, onNavigateTab }: InsightsPanelProps) {
             </span>
           </CardTitle>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            PV・いいね率・Open Issue・npm 前週比から優先アクションを自動抽出
+            PV・反応比・Open Issue・npm 前週比から優先アクションを自動抽出
           </p>
         </div>
 

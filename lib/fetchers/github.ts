@@ -45,6 +45,7 @@ query ($owner: String!, $after: String) {
       first: 100
       after: $after
       ownerAffiliations: OWNER
+      privacy: PUBLIC
       orderBy: { field: STARGAZERS, direction: DESC }
     ) {
       nodes {
@@ -70,7 +71,7 @@ query ($owner: String!, $after: String) {
 `;
 
 /**
- * GitHub GraphQL API で指定ユーザーの全リポジトリ統計を取得
+ * GitHub GraphQL API で指定ユーザーの全公開リポジトリ統計を取得
  */
 export async function fetchGithubRepos(owner: string): Promise<GithubOverview> {
   const token = getToken();

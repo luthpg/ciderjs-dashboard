@@ -82,8 +82,10 @@ export interface EnrichedArticle {
   qiitaViews: number | null;
   totalViews: number;
   hasViews: boolean;
-  /** 同一媒体・同一集計期間でPVが揃っている場合のみの likes / views */
+  /** 同一媒体でPVが揃っている場合の反応比 (Zenn: 累計いいね/30日PV 参考値, Qiita: 累計いいね/累計PV) */
   likeRate: number | null;
+  /** Zenn のように集計期間が異なる参考指標の場合は true */
+  isReferenceRate: boolean;
   /** likeRate の算出根拠となった分子・分母 (未算出時は 0) */
   rateLikes: number;
   rateViews: number;
@@ -93,6 +95,12 @@ export interface EnrichedArticle {
   quadrant: ArticleQuadrant;
 }
 
+export interface PlatformQuadrantBenchmark {
+  medianViews: number;
+  avgRate: number | null;
+  sampleCount: number;
+}
+
 export interface PlatformSummaryRow {
   platform: 'Zenn 記事' | 'Zenn Book' | 'Qiita 記事';
   key: 'zenn-article' | 'zenn-book' | 'qiita';
@@ -100,8 +108,13 @@ export interface PlatformSummaryRow {
   totalLikes: number;
   avgLikes: number;
   totalStocks: number;
-  totalViews: number;
+  /** 計測済み記事が 0 件の場合は null（実測 0 件と区別） */
+  totalViews: number | null;
+  /** PV が取得できた記事数 */
+  measuredViewCount: number;
   avgLikeRate: number | null;
+  /** Zenn のように累計いいね÷30日PVの参考値の場合は true */
+  isReferenceRate: boolean;
 }
 
 export interface TagPerformance {
@@ -248,6 +261,8 @@ export interface CockpitAnalytics {
     crossPostedCount: number;
     medianViews: number;
     avgLikeRate: number | null;
+    zennBenchmark: PlatformQuadrantBenchmark;
+    qiitaBenchmark: PlatformQuadrantBenchmark;
     quadrantCounts: Record<ArticleQuadrant, number>;
     platformComparison: PlatformSummaryRow[];
     tags: TagPerformance[];

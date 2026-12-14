@@ -594,6 +594,55 @@ export function GithubTab({ analytics }: GithubTabProps) {
               />
             </div>
           </div>
+
+          {/* Mobile Sort Controls (matches all desktop keys & directions) */}
+          <div className="flex items-center justify-between gap-2 md:hidden">
+            <label
+              htmlFor="mobile-repo-sort"
+              className="text-xs text-muted-foreground"
+            >
+              並び替え
+            </label>
+            <div className="flex items-center gap-1.5">
+              <select
+                id="mobile-repo-sort"
+                value={sortKey}
+                onChange={(e) => {
+                  const nextKey = e.target.value as RepoSortKey;
+                  setSortKey(nextKey);
+                  setSortAnnouncement(
+                    `${nextKey} で${sortDir === 'ascending' ? '昇順' : '降順'}に並び替えました`,
+                  );
+                }}
+                className="cockpit-control rounded-md border border-input bg-background px-2.5 py-1 text-xs text-foreground"
+              >
+                <option value="stars">Stars</option>
+                <option value="forks">Forks</option>
+                <option value="issues">Open Issues</option>
+                <option value="updated">鮮度 / 最終更新</option>
+                <option value="name">リポジトリ</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => {
+                  const nextDir: SortDirection =
+                    sortDir === 'descending' ? 'ascending' : 'descending';
+                  setSortDir(nextDir);
+                  setSortAnnouncement(
+                    `${sortKey} で${nextDir === 'ascending' ? '昇順' : '降順'}に並び替えました`,
+                  );
+                }}
+                aria-label={
+                  sortDir === 'descending'
+                    ? '現在: 降順（タップで昇順に切替）'
+                    : '現在: 昇順（タップで降順に切替）'
+                }
+                className="cockpit-control rounded-md border border-input bg-background px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted"
+              >
+                {sortDir === 'descending' ? '降順 ↓' : '昇順 ↑'}
+              </button>
+            </div>
+          </div>
         </CardHeader>
 
         <CardContent className="px-4">
