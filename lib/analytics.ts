@@ -14,6 +14,7 @@ import type {
   EnrichedArticle,
   EnrichedGithubRepo,
   EnrichedNpmPackage,
+  EnrichedSkillStat,
   Ga4AnalyticsSummary,
   GithubAnalyticsSummary,
   LanguageStat,
@@ -24,6 +25,7 @@ import type {
   PlatformQuadrantBenchmark,
   PlatformSummaryRow,
   RepoFreshness,
+  SkillsAnalyticsSummary,
   TagPerformance,
   TrafficSourceSummary,
 } from '@/types/dashboard';
@@ -460,7 +462,6 @@ export function buildEnrichedArticles(
   const prelim = rawEntries.map((raw) => {
     const totalLikes = raw.platforms.reduce((s, p) => s + p.likes, 0);
     const totalStocks = raw.platforms.reduce((s, p) => s + p.stocks, 0);
-    const totalViews = raw.zennViews + (raw.qiitaViews ?? 0);
     const stockToLikeRatio = totalLikes > 0 ? totalStocks / totalLikes : null;
     const uniqueTypes = new Set(raw.platforms.map((p) => p.type));
 
@@ -508,8 +509,7 @@ export function buildEnrichedArticles(
       zennUsers: raw.zennUsers,
       zennLikeRate,
       qiitaViews: raw.qiitaViews,
-      totalViews,
-      hasViews: raw.hasViews || totalViews > 0,
+      hasViews: raw.hasViews || raw.zennViews > 0 || raw.qiitaViews !== null,
       likeRate,
       isReferenceRate,
       rateLikes,
@@ -556,11 +556,12 @@ export function buildEnrichedArticles(
       if (
         bench &&
         bench.avgRate !== null &&
+        bench.avgRate > 0 &&
         item.likeRate !== null &&
         bench.medianViews > 0
       ) {
         const isHighViews = item.rateViews >= bench.medianViews;
-        const isHighRate = item.likeRate >= bench.avgRate;
+        const isHighRate = item.rateLikes > 0 && item.likeRate >= bench.avgRate;
         if (isHighViews && isHighRate) {
           quadrant = 'star';
         } else if (
@@ -731,7 +732,8 @@ export function buildTagAnalytics(
       articleCount: number;
       totalLikes: number;
       totalStocks: number;
-      totalViews: number;
+      zennViews30d: number;
+      qiitaViewsTotal: number;
       matchedLikes: number;
       matchedViews: number;
       ratePlatforms: Set<ArticlePlatformType>;
@@ -748,7 +750,8 @@ export function buildTagAnalytics(
           articleCount: 0,
           totalLikes: 0,
           totalStocks: 0,
-          totalViews: 0,
+          zennViews30d: 0,
+          qiitaViewsTotal: 0,
           matchedLikes: 0,
           matchedViews: 0,
           ratePlatforms: new Set<ArticlePlatformType>(),
@@ -758,7 +761,8 @@ export function buildTagAnalytics(
       entry.articleCount += 1;
       entry.totalLikes += article.totalLikes;
       entry.totalStocks += article.totalStocks;
-      entry.totalViews += article.totalViews;
+      entry.zennViews30d += article.zennViews;
+      entry.qiitaViewsTotal += article.qiitaViews ?? 0;
       if (
         article.likeRate !== null &&
         article.ratePlatform !== null &&
@@ -779,7 +783,8 @@ export function buildTagAnalytics(
       avgLikes:
         entry.articleCount > 0 ? entry.totalLikes / entry.articleCount : 0,
       totalStocks: entry.totalStocks,
-      totalViews: entry.totalViews,
+      zennViews30d: entry.zennViews30d,
+      qiitaViewsTotal: entry.qiitaViewsTotal,
       avgLikeRate:
         entry.ratePlatforms.size === 1 && entry.matchedViews > 0
           ? entry.matchedLikes / entry.matchedViews
@@ -921,7 +926,7 @@ export function buildNpmAnalytics(
     const daily = [...(pkg.downloads?.dailyDownloads ?? [])].sort((a, b) =>
       a.day.localeCompare(b.day),
     );
-    const weeklyDownloads =
+    let weeklyDownloads =
       pkg.downloads?.weeklyDownloads ??
       daily.slice(-7).reduce((s, d) => s + d.downloads, 0);
     const monthlyDownloads =
@@ -935,10 +940,10 @@ export function buildNpmAnalytics(
     const window14 = extractConsecutive14Days(daily);
     if (window14) {
       const { curr7, prev7, dateSignature } = window14;
+      weeklyDownloads = curr7;
       previousWeeklyDownloads = prev7;
       wowDelta = curr7 - prev7;
-      wowPercent =
-        prev7 > 0 ? ((curr7 - prev7) / prev7) * 100 : curr7 > 0 ? 100 : 0;
+      wowPercent = prev7 > 0 ? ((curr7 - prev7) / prev7) * 100 : null;
       comparableCurrWeeklySum += curr7;
       comparablePrevWeeklySum += prev7;
       comparableCount += 1;
@@ -953,11 +958,13 @@ export function buildNpmAnalytics(
       dayMap.set(point.day, entry);
     }
 
-    const publishSize = pkg.packageSize?.publishSize ?? null;
-    const installSize = pkg.packageSize?.installSize ?? null;
+    const unpackedSize =
+      pkg.packageSize?.unpackedSize ?? pkg.packageSize?.publishSize ?? null;
+    const tarballSize =
+      pkg.packageSize?.tarballSize ?? pkg.packageSize?.installSize ?? null;
     const compressionRatio =
-      publishSize && installSize && publishSize > 0
-        ? installSize / publishSize
+      unpackedSize && tarballSize && unpackedSize > 0
+        ? tarballSize / unpackedSize
         : null;
 
     return {
@@ -965,7 +972,7 @@ export function buildNpmAnalytics(
       version: pkg.info.version,
       description: pkg.info.description ?? '',
       url: pkg.info.url || `https://www.npmjs.com/package/${pkg.info.name}`,
-      lastPublished: pkg.info.lastPublished,
+      lastPublished: pkg.info.lastPublished ?? null,
       daysSincePublish: daysSince(pkg.info.lastPublished, now),
       weeklyDownloads,
       previousWeeklyDownloads,
@@ -976,8 +983,8 @@ export function buildNpmAnalytics(
           : 0,
       wowDelta,
       wowPercent,
-      publishSize,
-      installSize,
+      unpackedSize,
+      tarballSize,
       compressionRatio,
       dailyDownloads: daily,
     };
@@ -1016,11 +1023,11 @@ export function buildNpmAnalytics(
     };
   });
 
-  const gzipSizes = packages
-    .map((p) => p.installSize)
+  const tarballSizes = packages
+    .map((p) => p.tarballSize)
     .filter((v): v is number => v !== null);
-  const minSizes = packages
-    .map((p) => p.publishSize)
+  const unpackedSizes = packages
+    .map((p) => p.unpackedSize)
     .filter((v): v is number => v !== null);
 
   // 全パッケージが同一の連続14暦日で揃っている場合のみ全体 WoW を算出
@@ -1031,15 +1038,12 @@ export function buildNpmAnalytics(
   const totalPreviousWeeklyDownloads = allPackagesComparable
     ? comparablePrevWeeklySum
     : null;
-  const overallWowPercent = allPackagesComparable
-    ? comparablePrevWeeklySum > 0
+  const overallWowPercent =
+    allPackagesComparable && comparablePrevWeeklySum > 0
       ? ((comparableCurrWeeklySum - comparablePrevWeeklySum) /
           comparablePrevWeeklySum) *
         100
-      : comparableCurrWeeklySum > 0
-        ? 100
-        : 0
-    : null;
+      : null;
 
   return {
     packages,
@@ -1048,13 +1052,13 @@ export function buildNpmAnalytics(
     totalPreviousWeeklyDownloads,
     totalMonthlyDownloads,
     overallWowPercent,
-    avgGzipBytes:
-      gzipSizes.length > 0
-        ? gzipSizes.reduce((s, v) => s + v, 0) / gzipSizes.length
+    avgUnpackedBytes:
+      unpackedSizes.length > 0
+        ? unpackedSizes.reduce((s, v) => s + v, 0) / unpackedSizes.length
         : null,
-    avgMinifiedBytes:
-      minSizes.length > 0
-        ? minSizes.reduce((s, v) => s + v, 0) / minSizes.length
+    avgTarballBytes:
+      tarballSizes.length > 0
+        ? tarballSizes.reduce((s, v) => s + v, 0) / tarballSizes.length
         : null,
   };
 }
@@ -1070,7 +1074,8 @@ export function buildGithubAnalytics(
   const rawRepos = gh?.repositories ?? [];
 
   const repositories: EnrichedGithubRepo[] = rawRepos.map((repo) => {
-    const age = daysSince(repo.updatedAt, now);
+    const activityDate = repo.pushedAt ?? repo.updatedAt;
+    const age = daysSince(activityDate, now);
     let freshness: RepoFreshness = 'moderate';
     if (age !== null && age <= ACTIVE_DAYS_THRESHOLD) {
       freshness = 'active';
@@ -1088,6 +1093,9 @@ export function buildGithubAnalytics(
   const ownedPublicRepos = repositories.filter(
     (r) => !r.isFork && !r.isArchived,
   );
+  const archivedNameSet = new Set(
+    repositories.filter((r) => r.isArchived).map((r) => r.name.toLowerCase()),
+  );
   const recentlyActiveRepoCount = ownedPublicRepos.filter(
     (r) => r.freshness === 'active',
   ).length;
@@ -1099,11 +1107,10 @@ export function buildGithubAnalytics(
     (r) => r.openIssueCount > 0,
   ).length;
 
-  // 言語別集計 (GitHub 非Forkリポジトリ基準)
+  // 言語別集計 (非Fork・非Archive の自作公開リポジトリ基準に統一)
   const langRepoMap = new Map<string, { count: number; stars: number }>();
-  const nonForkRepos = repositories.filter((r) => !r.isFork);
   let totalLangRepos = 0;
-  for (const repo of nonForkRepos) {
+  for (const repo of ownedPublicRepos) {
     if (!repo.primaryLanguage) continue;
     totalLangRepos += 1;
     const prev = langRepoMap.get(repo.primaryLanguage) ?? {
@@ -1124,11 +1131,12 @@ export function buildGithubAnalytics(
     }))
     .sort((a, b) => b.value - a.value);
 
-  // 言語別バイト数集計 (LAPRAS github_repositories 基準)
+  // 言語別バイト数集計 (LAPRAS github_repositories 基準・Fork/Archive除外)
   const langByteMap = new Map<string, number>();
   let totalBytes = 0;
   for (const repo of data.lapras?.portfolio?.github_repositories ?? []) {
     if (repo.is_fork) continue;
+    if (repo.title && archivedNameSet.has(repo.title.toLowerCase())) continue;
     for (const lang of repo.languages ?? []) {
       const b = Number(lang.bytes) || 0;
       if (b <= 0) continue;
@@ -1145,12 +1153,13 @@ export function buildGithubAnalytics(
     }))
     .sort((a, b) => b.value - a.value);
 
+  const totalStars = ownedPublicRepos.reduce((s, r) => s + r.stargazerCount, 0);
+  const totalForks = ownedPublicRepos.reduce((s, r) => s + r.forkCount, 0);
+
   return {
     owner: gh?.owner ?? '',
-    totalStars:
-      gh?.totalStars ?? repositories.reduce((s, r) => s + r.stargazerCount, 0),
-    totalForks:
-      gh?.totalForks ?? repositories.reduce((s, r) => s + r.forkCount, 0),
+    totalStars,
+    totalForks,
     totalOpenIssues,
     reposWithIssuesCount,
     ownedRepoCount: ownedPublicRepos.length,
@@ -1373,6 +1382,47 @@ export function buildActionableInsights(
 }
 
 /**
+ * Agent Skills (skills.sh) 統計の集計サマリーを構築する
+ */
+export function buildSkillsAnalytics(
+  data: DashboardData,
+): SkillsAnalyticsSummary {
+  const rawItems = data.skills?.items ?? [];
+  const byId = new Map<string, (typeof rawItems)[number]>();
+  for (const item of rawItems) {
+    const existing = byId.get(item.id);
+    if (!existing || item.installs > existing.installs) {
+      byId.set(item.id, item);
+    }
+  }
+
+  const deduped = Array.from(byId.values()).sort(
+    (a, b) => b.installs - a.installs || a.name.localeCompare(b.name),
+  );
+  const totalInstalls = deduped.reduce((sum, item) => sum + item.installs, 0);
+
+  const items: EnrichedSkillStat[] = deduped.map((item) => ({
+    ...item,
+    installShare: totalInstalls > 0 ? item.installs / totalInstalls : 0,
+    installCommand: `npx skills add ${item.source}`,
+  }));
+
+  const sourceSet = new Set<string>(data.skills?.sources ?? []);
+  for (const item of items) {
+    if (item.source) sourceSet.add(item.source);
+  }
+  const sources = Array.from(sourceSet);
+
+  return {
+    sources,
+    items,
+    totalInstalls,
+    totalSkills: items.length,
+    sourceCount: sources.length,
+  };
+}
+
+/**
  * DashboardData 全体からコックピット用の全分析結果を一括生成するエントリポイント
  */
 export function computeCockpitAnalytics(
@@ -1392,12 +1442,14 @@ export function computeCockpitAnalytics(
   const tags = buildTagAnalytics(items);
   const monthlyCadence = buildMonthlyCadence(data, now, 12);
   const npm = buildNpmAnalytics(data, now);
+  const skills = buildSkillsAnalytics(data);
   const github = buildGithubAnalytics(data, now);
   const lapras = buildLaprasAnalytics(data);
 
   const totalLikes = items.reduce((s, a) => s + a.totalLikes, 0);
   const totalStocks = items.reduce((s, a) => s + a.totalStocks, 0);
-  const totalViews = items.reduce((s, a) => s + a.totalViews, 0);
+  const totalZennViews30d = items.reduce((s, a) => s + a.zennViews, 0);
+  const totalQiitaViews = items.reduce((s, a) => s + (a.qiitaViews ?? 0), 0);
   const crossPostedCount = items.filter((a) => a.isCrossPosted).length;
 
   const topZennPerformance = items
@@ -1431,7 +1483,8 @@ export function computeCockpitAnalytics(
       totalCount: items.length,
       totalLikes,
       totalStocks,
-      totalViews,
+      totalZennViews30d,
+      totalQiitaViews,
       avgLikesPerArticle: items.length > 0 ? totalLikes / items.length : 0,
       crossPostedCount,
       medianViews,
@@ -1446,6 +1499,7 @@ export function computeCockpitAnalytics(
       daysSinceLastArticle,
     },
     npm,
+    skills,
     github,
     lapras,
     insights,

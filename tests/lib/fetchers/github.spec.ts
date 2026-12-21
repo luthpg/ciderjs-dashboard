@@ -37,6 +37,7 @@ describe('fetchGithubRepos', () => {
                     issues: { totalCount: 2 },
                     primaryLanguage: { name: 'TypeScript' },
                     updatedAt: '2026-12-10T00:00:00Z',
+                    pushedAt: '2026-12-09T00:00:00Z',
                     isFork: false,
                     isArchived: false,
                   },
@@ -64,6 +65,7 @@ describe('fetchGithubRepos', () => {
                     issues: { totalCount: 0 },
                     primaryLanguage: null,
                     updatedAt: '2026-12-01T00:00:00Z',
+                    pushedAt: null,
                     isFork: true,
                     isArchived: false,
                   },
@@ -84,6 +86,7 @@ describe('fetchGithubRepos', () => {
       variables: { owner: string; after: string | null };
     };
     expect(parsedBody.query).toContain('privacy: PUBLIC');
+    expect(parsedBody.query).toContain('pushedAt');
     expect(parsedBody.variables).toEqual({ owner: 'luthpg', after: null });
 
     expect(overview.owner).toBe('luthpg');
@@ -91,7 +94,9 @@ describe('fetchGithubRepos', () => {
     expect(overview.totalForks).toBe(4);
     expect(overview.repositories).toHaveLength(2);
     expect(overview.repositories[0].openIssueCount).toBe(2);
+    expect(overview.repositories[0].pushedAt).toBe('2026-12-09T00:00:00Z');
     expect(overview.repositories[1].primaryLanguage).toBeNull();
+    expect(overview.repositories[1].pushedAt).toBeNull();
   });
 
   it('GITHUB_TOKEN 未設定時または HTTP エラー時に例外を投げる', async () => {

@@ -165,3 +165,19 @@ export function formatRelativeTime(
   }
   return jaRelativeFormatter.format(Math.round(diffDays / 365), 'year');
 }
+
+/**
+ * null / undefined / NaN をソート方向に関わらず常に末尾へ固定する数値比較ヘルパー
+ */
+export function compareNullableNumber(
+  a: number | null | undefined,
+  b: number | null | undefined,
+  direction: 'ascending' | 'descending',
+): number {
+  const aNull = a === null || a === undefined || Number.isNaN(a);
+  const bNull = b === null || b === undefined || Number.isNaN(b);
+  if (aNull && bNull) return 0;
+  if (aNull) return 1;
+  if (bNull) return -1;
+  return direction === 'ascending' ? a - b : b - a;
+}

@@ -7,16 +7,16 @@ Next.jsとGCPのサーバーレス機能を活用し、低コストかつ高パ�
 
 ## 2. システムアーキテクチャ
 
-* **Frontend/Backend:** Next.js (App Router)
-  * Host: Cloud Run
-  * Data Fetching: ISR (Incremental Static Regeneration) を活用しつつ、基本はFirestoreを参照。
-* **Database:** Cloud Firestore
-  * 各プラットフォームから取得した最新値と、グラフ表示用の履歴データを保存。
-* **Batch Worker:** Cloud Run Job (Node.js)
-  * 外部API（GA4/Zenn/Qiita/GitHub/npm/Lapras）を叩き、Firestoreを更新する役割。
-* **Scheduler:** Cloud Scheduler (1日1回〜数回の定期実行)
-* **Security:** Google Cloud Secret Manager
-  * GA4サービスアカウントキー、Qiita/GitHubトークン等の管理。
+- **Frontend/Backend:** Next.js (App Router)
+  - Host: Cloud Run
+  - Data Fetching: ISR (Incremental Static Regeneration) を活用しつつ、基本はFirestoreを参照。
+- **Database:** Cloud Firestore
+  - 各プラットフォームから取得した最新値と、グラフ表示用の履歴データを保存。
+- **Batch Worker:** Cloud Run Job (Node.js)
+  - 外部API（GA4/Zenn/Qiita/GitHub/npm/Lapras）を叩き、Firestoreを更新する役割。
+- **Scheduler:** Cloud Scheduler (1日1回〜数回の定期実行)
+- **Security:** Google Cloud Secret Manager
+  - GA4サービスアカウントキー、Qiita/GitHubトークン等の管理。
 
 ---
 
@@ -48,36 +48,36 @@ Next.jsとGCPのサーバーレス機能を活用し、低コストかつ高パ�
 
 ## 4. 外部API連携仕様
 
-| サービス | データソース / API | 取得方法・備考 |
-| :--- | :--- | :--- |
-| **GA4** | Google Analytics Data API | サービスアカウント認証。直近30日のデータを集計。 |
-| **Lapras** | `https://lapras.com/public/luth.json` | JSONエンドポイントから直接取得。 |
-| **Zenn** | `https://zenn.dev/api/articles?username=luth&order=latest` | `next_page` がなくなるまでループして取得。 |
-| **Qiita** | Qiita API v2 | `/api/v2/items?query=user:ID` を使用。 |
-| **npm** | npm Registry / Bundlephobia | バージョン、サイズ、ダウンロード数の取得。 |
-| **GitHub** | GitHub GraphQL API | リポジトリ情報のメタデータを一括取得。 |
+| サービス   | データソース / API                                         | 取得方法・備考                                   |
+| :--------- | :--------------------------------------------------------- | :----------------------------------------------- |
+| **GA4**    | Google Analytics Data API                                  | サービスアカウント認証。直近30日のデータを集計。 |
+| **Lapras** | `https://lapras.com/public/luth.json`                      | JSONエンドポイントから直接取得。                 |
+| **Zenn**   | `https://zenn.dev/api/articles?username=luth&order=latest` | `next_page` がなくなるまでループして取得。       |
+| **Qiita**  | Qiita API v2                                               | `/api/v2/items?query=user:ID` を使用。           |
+| **npm**    | npm Registry / Bundlephobia                                | バージョン、サイズ、ダウンロード数の取得。       |
+| **GitHub** | GitHub GraphQL API                                         | リポジトリ情報のメタデータを一括取得。           |
 
 ---
 
 ## 5. UI/UX 設計 (shadcn/ui コンポーネント)
 
-* **Main Dashboard:**
-  * `Card` + `Lucide Icons`: 各プラットフォームの主要KPIをトップに配置。
-* **Analytics Tab:**
-  * `Tabs` を使い、「GA4解析」「記事統計」「OSS統計」を切り替え。
-* **Data Visualization:**
-  * `Recharts`: PV推移やダウンロード推移の折れ線グラフ。
-* **Management Table:**
-  * `DataTable`: 依存パッケージのバージョン管理。最新版との差分を `Badge` で警告。
+- **Main Dashboard:**
+  - `Card` + `Lucide Icons`: 各プラットフォームの主要KPIをトップに配置。
+- **Analytics Tab:**
+  - `Tabs` を使い、「GA4解析」「記事統計」「OSS統計」を切り替え。
+- **Data Visualization:**
+  - `Recharts`: PV推移やダウンロード推移の折れ線グラフ。
+- **Management Table:**
+  - `DataTable`: 依存パッケージのバージョン管理。最新版との差分を `Badge` で警告。
 
 ---
 
 ## 6. 非機能要件
 
-* **認証:** 公開用ダッシュボードのためログイン制限なし（機密情報はAPI側で秘匿）。
-* **パフォーマンス:** * GA4やGitHub APIはクォータやレートリミットがあるため、フロントエンドで直接叩かず、Firestoreに保存したデータを返す。
-  * Next.jsのサーバーコンポーネントでFirestoreからデータをプリフェッチ。
-* **拡張性:** 新たなプラットフォーム（例: Xのインプレッションなど）を追加しやすいよう、バッチ処理をモジュール化。
+- **認証:** 公開用ダッシュボードのためログイン制限なし（機密情報はAPI側で秘匿）。
+- **パフォーマンス:** * GA4やGitHub APIはクォータやレートリミットがあるため、フロントエンドで直接叩かず、Firestoreに保存したデータを返す。
+  - Next.jsのサーバーコンポーネントでFirestoreからデータをプリフェッチ。
+- **拡張性:** 新たなプラットフォーム（例: Xのインプレッションなど）を追加しやすいよう、バッチ処理をモジュール化。
 
 ---
 

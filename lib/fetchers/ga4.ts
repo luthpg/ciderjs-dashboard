@@ -37,7 +37,7 @@ export async function getWebsiteStats(): Promise<Ga4PageStats[]> {
     dimensions: [{ name: 'pagePath' }],
     metrics: [{ name: 'screenPageViews' }, { name: 'activeUsers' }],
     orderBys: [{ metric: { metricName: 'screenPageViews' }, desc: true }],
-    limit: 50,
+    limit: 1000,
   });
 
   return (
