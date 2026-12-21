@@ -20,6 +20,7 @@ interface GraphQLRepoNode {
   issues: { totalCount: number };
   primaryLanguage: { name: string } | null;
   updatedAt: string;
+  pushedAt: string | null;
   isFork: boolean;
   isArchived: boolean;
 }
@@ -58,6 +59,7 @@ query ($owner: String!, $after: String) {
         issues(states: OPEN) { totalCount }
         primaryLanguage { name }
         updatedAt
+        pushedAt
         isFork
         isArchived
       }
@@ -112,6 +114,7 @@ export async function fetchGithubRepos(owner: string): Promise<GithubOverview> {
         openIssueCount: node.issues.totalCount,
         primaryLanguage: node.primaryLanguage?.name ?? null,
         updatedAt: node.updatedAt,
+        pushedAt: node.pushedAt ?? null,
         isFork: node.isFork,
         isArchived: node.isArchived,
       });

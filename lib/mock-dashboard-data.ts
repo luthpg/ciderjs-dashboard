@@ -211,8 +211,8 @@ export const mockDashboardData: DashboardData = {
           dailyDownloads: ciderDaily,
         },
         packageSize: {
-          publishSize: 9_840,
-          installSize: 3_420,
+          unpackedSize: 9_840,
+          tarballSize: 3_420,
         },
       },
       {
@@ -232,8 +232,8 @@ export const mockDashboardData: DashboardData = {
           dailyDownloads: routerDaily,
         },
         packageSize: {
-          publishSize: 14_200,
-          installSize: 4_890,
+          unpackedSize: 14_200,
+          tarballSize: 4_890,
         },
       },
       {
@@ -253,9 +253,25 @@ export const mockDashboardData: DashboardData = {
           dailyDownloads: utilsDaily,
         },
         packageSize: {
-          publishSize: 5_120,
-          installSize: 1_960,
+          unpackedSize: 5_120,
+          tarballSize: 1_960,
         },
+      },
+    ],
+  },
+  skills: {
+    sources: ['ciderjs/dgs'],
+    totalInstalls: 1,
+    items: [
+      {
+        id: 'ciderjs/dgs/dgs',
+        slug: 'dgs',
+        name: 'dgs',
+        source: 'ciderjs/dgs',
+        installs: 1,
+        sourceType: 'github',
+        installUrl: null,
+        url: 'https://skills.sh/ciderjs/dgs/dgs',
       },
     ],
   },

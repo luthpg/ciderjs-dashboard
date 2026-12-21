@@ -1,4 +1,4 @@
-/** npm Registry / Packagephobia 型定義 */
+/** npm Registry 型定義 */
 
 export interface NpmPackageInfo {
   /** パッケージ名 */
@@ -7,8 +7,8 @@ export interface NpmPackageInfo {
   version: string;
   /** 説明 */
   description: string;
-  /** 最終更新日 (ISO 8601) */
-  lastPublished: string;
+  /** 最終公開日時 (ISO 8601)。取得不能時は null */
+  lastPublished: string | null;
   /** npm ページ URL */
   url: string;
 }
@@ -32,10 +32,14 @@ export interface NpmDailyDownload {
 }
 
 export interface NpmPackageSize {
-  /** publish サイズ (bytes) */
-  publishSize: number;
-  /** install サイズ (bytes) */
-  installSize: number;
+  /** パッケージ単体の展開サイズ (npm dist.unpackedSize, bytes) */
+  unpackedSize: number;
+  /** 配布 tarball サイズ (bytes)。HEAD 取得失敗時は null */
+  tarballSize: number | null;
+  /** @deprecated 旧バンドル計測データとの後方互換用 */
+  publishSize?: number;
+  /** @deprecated 旧バンドル計測データとの後方互換用 */
+  installSize?: number;
 }
 
 /** fetchNpmPackageSummary() の戻り値 */

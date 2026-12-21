@@ -7,12 +7,14 @@ import type { GithubOverview, GithubRepoStats } from '@/types/github';
 import type { LaprasActivity, LaprasPortfolio } from '@/types/lapras';
 import type { NpmPackageSummary } from '@/types/npm';
 import type { QiitaArticle } from '@/types/qiita';
+import type { SkillStat, SkillsOverview } from '@/types/skills';
 import type { ZennArticle, ZennBook } from '@/types/zenn';
 
 export type CockpitTab = 'overview' | 'articles' | 'oss' | 'github';
 
 export interface DashboardData {
   updatedAt: string;
+  sourceUpdatedAt?: Record<string, string>;
   ga4?: {
     pageStats?: Ga4PageStats[];
     trafficSources?: Ga4TrafficSource[];
@@ -31,6 +33,7 @@ export interface DashboardData {
   npm?: {
     packages?: NpmPackageSummary[];
   };
+  skills?: SkillsOverview;
   qiita?: {
     totalArticles?: number;
     totalLikes?: number;
@@ -80,7 +83,6 @@ export interface EnrichedArticle {
   /** Zenn 媒体単体の likes / views (GA4 PV 一致時のみ) */
   zennLikeRate: number | null;
   qiitaViews: number | null;
-  totalViews: number;
   hasViews: boolean;
   /** 同一媒体でPVが揃っている場合の反応比 (Zenn: 累計いいね/30日PV 参考値, Qiita: 累計いいね/累計PV) */
   likeRate: number | null;
@@ -123,7 +125,8 @@ export interface TagPerformance {
   totalLikes: number;
   avgLikes: number;
   totalStocks: number;
-  totalViews: number;
+  zennViews30d: number;
+  qiitaViewsTotal: number;
   avgLikeRate: number | null;
 }
 
@@ -150,7 +153,7 @@ export interface EnrichedNpmPackage {
   version: string;
   description: string;
   url: string;
-  lastPublished: string;
+  lastPublished: string | null;
   daysSincePublish: number | null;
   weeklyDownloads: number;
   previousWeeklyDownloads: number | null;
@@ -158,9 +161,9 @@ export interface EnrichedNpmPackage {
   monthlyShare: number;
   wowDelta: number | null;
   wowPercent: number | null;
-  publishSize: number | null;
-  installSize: number | null;
-  /** installSize / publishSize */
+  unpackedSize: number | null;
+  tarballSize: number | null;
+  /** tarballSize / unpackedSize */
   compressionRatio: number | null;
   dailyDownloads: { day: string; downloads: number }[];
 }
@@ -180,8 +183,21 @@ export interface NpmAnalyticsSummary {
   totalPreviousWeeklyDownloads: number | null;
   totalMonthlyDownloads: number;
   overallWowPercent: number | null;
-  avgGzipBytes: number | null;
-  avgMinifiedBytes: number | null;
+  avgUnpackedBytes: number | null;
+  avgTarballBytes: number | null;
+}
+
+export interface EnrichedSkillStat extends SkillStat {
+  installShare: number;
+  installCommand: string;
+}
+
+export interface SkillsAnalyticsSummary {
+  sources: string[];
+  items: EnrichedSkillStat[];
+  totalInstalls: number;
+  totalSkills: number;
+  sourceCount: number;
 }
 
 export type RepoFreshness = 'active' | 'moderate' | 'stale';
@@ -256,7 +272,8 @@ export interface CockpitAnalytics {
     totalCount: number;
     totalLikes: number;
     totalStocks: number;
-    totalViews: number;
+    totalZennViews30d: number;
+    totalQiitaViews: number;
     avgLikesPerArticle: number;
     crossPostedCount: number;
     medianViews: number;
@@ -271,6 +288,7 @@ export interface CockpitAnalytics {
     daysSinceLastArticle: number | null;
   };
   npm: NpmAnalyticsSummary;
+  skills: SkillsAnalyticsSummary;
   github: GithubAnalyticsSummary;
   lapras: LaprasAnalyticsSummary;
   insights: ActionableInsight[];

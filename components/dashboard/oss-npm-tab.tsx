@@ -7,6 +7,8 @@ import {
   ExternalLink,
   Package,
   Scale,
+  Sparkles,
+  Terminal,
   TrendingUp,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -46,6 +48,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import {
+  compareNullableNumber,
   formatBytes,
   formatCompactNumber,
   formatDeltaPercent,
@@ -62,7 +65,7 @@ interface OssNpmTabProps {
 }
 
 type ChartMode = 'aggregate' | 'packages';
-type NpmSortKey = 'name' | 'weekly' | 'wow' | 'monthly' | 'gzip' | 'published';
+type NpmSortKey = 'name' | 'weekly' | 'wow' | 'monthly' | 'size' | 'published';
 
 const collator = new Intl.Collator('en', {
   numeric: true,
@@ -70,7 +73,7 @@ const collator = new Intl.Collator('en', {
 });
 
 export function OssNpmTab({ analytics }: OssNpmTabProps) {
-  const { npm } = analytics;
+  const { npm, skills } = analytics;
   const [chartMode, setChartMode] = useState<ChartMode>('packages');
   const [hiddenPackages, setHiddenPackages] = useState<Set<string>>(new Set());
   const [sortKey, setSortKey] = useState<NpmSortKey>('monthly');
@@ -140,15 +143,16 @@ export function OssNpmTab({ analytics }: OssNpmTabProps) {
         case 'weekly':
           return factor * (a.weeklyDownloads - b.weeklyDownloads);
         case 'wow':
-          return factor * ((a.wowPercent ?? -9999) - (b.wowPercent ?? -9999));
+          return compareNullableNumber(a.wowPercent, b.wowPercent, sortDir);
         case 'monthly':
           return factor * (a.monthlyDownloads - b.monthlyDownloads);
-        case 'gzip':
-          return factor * ((a.installSize ?? -1) - (b.installSize ?? -1));
+        case 'size':
+          return compareNullableNumber(a.unpackedSize, b.unpackedSize, sortDir);
         case 'published':
-          return (
-            factor *
-            ((a.daysSincePublish ?? 99999) - (b.daysSincePublish ?? 99999))
+          return compareNullableNumber(
+            a.daysSincePublish,
+            b.daysSincePublish,
+            sortDir,
           );
         default:
           return 0;
@@ -198,14 +202,14 @@ export function OssNpmTab({ analytics }: OssNpmTabProps) {
 
         <div className="rounded-xl border bg-card p-3 shadow-2xs">
           <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-            <span>平均 Gzip サイズ</span>
+            <span>平均 展開サイズ</span>
             <Scale className="size-3.5 text-chart-3" aria-hidden="true" />
           </div>
           <div className="mt-1 font-mono text-xl font-bold tabular-nums sm:text-2xl">
-            {formatBytes(npm.avgGzipBytes)}
+            {formatBytes(npm.avgUnpackedBytes)}
           </div>
           <p className="mt-1 font-mono text-[11px] tabular-nums text-muted-foreground">
-            平均 Minified: {formatBytes(npm.avgMinifiedBytes)}
+            平均 Tarball: {formatBytes(npm.avgTarballBytes)}
           </p>
         </div>
 
@@ -496,13 +500,13 @@ export function OssNpmTab({ analytics }: OssNpmTabProps) {
                         </div>
                         <div>
                           <span className="block text-[10px] text-muted-foreground">
-                            Gzip / Min
+                            Unpacked / Tarball
                           </span>
                           <div className="font-mono text-xs font-semibold tabular-nums">
-                            {formatBytes(pkg.installSize)}
+                            {formatBytes(pkg.unpackedSize)}
                           </div>
                           <div className="font-mono text-[10px] text-muted-foreground">
-                            {formatBytes(pkg.publishSize)}
+                            {formatBytes(pkg.tarballSize)}
                           </div>
                         </div>
                       </div>
@@ -557,8 +561,8 @@ export function OssNpmTab({ analytics }: OssNpmTabProps) {
                         align="right"
                       />
                       <SortableTableHead
-                        columnKey="gzip"
-                        label="Gzip / Minified"
+                        columnKey="size"
+                        label="Unpacked / Tarball"
                         activeKey={sortKey}
                         direction={sortDir}
                         onSort={handleSort}
@@ -649,10 +653,10 @@ export function OssNpmTab({ analytics }: OssNpmTabProps) {
                           </TableCell>
                           <TableCell className="py-2.5 text-right font-mono text-xs tabular-nums">
                             <div className="font-semibold text-foreground">
-                              {formatBytes(pkg.installSize)}
+                              {formatBytes(pkg.unpackedSize)}
                             </div>
                             <div className="text-[10px] text-muted-foreground">
-                              min {formatBytes(pkg.publishSize)}
+                              tarball {formatBytes(pkg.tarballSize)}
                               {pkg.compressionRatio !== null
                                 ? ` (${Math.round(pkg.compressionRatio * 100)}%)`
                                 : ''}
@@ -678,6 +682,164 @@ export function OssNpmTab({ analytics }: OssNpmTabProps) {
                   </TableBody>
                 </Table>
               </section>
+            </>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Agent Skills (skills.sh) */}
+      <Card>
+        <CardHeader className="pb-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle className="flex items-center gap-1.5 text-sm font-semibold">
+                <Sparkles className="size-4 text-chart-4" aria-hidden="true" />
+                Agent Skills (skills.sh)
+              </CardTitle>
+              <CardDescription className="text-xs">
+                公開中の Agent Skills 累計インストール数（対象:{' '}
+                {skills.sources.length > 0
+                  ? skills.sources.join(', ')
+                  : '未設定'}
+                ）
+              </CardDescription>
+            </div>
+            <div className="flex items-center gap-2">
+              <Badge variant="outline" className="font-mono text-[11px]">
+                累計 {formatNumber(skills.totalInstalls)} installs
+              </Badge>
+              <Badge variant="secondary" className="font-mono text-[11px]">
+                {skills.totalSkills} skills
+              </Badge>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {skills.items.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed py-8 text-center">
+              <Sparkles
+                className="size-6 text-muted-foreground/50"
+                aria-hidden="true"
+              />
+              <p className="mt-2 text-xs text-muted-foreground">
+                Agent Skills
+                の統計データがまだありません。バッチ更新を実行すると表示されます。
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Mobile cards */}
+              <div className="space-y-2 md:hidden">
+                {skills.items.map((skill) => (
+                  <div
+                    key={skill.id}
+                    className="rounded-lg border bg-card/60 p-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <a
+                          href={skill.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-foreground hover:text-primary hover:underline"
+                        >
+                          <span>{skill.name}</span>
+                          <ExternalLink
+                            className="size-3 shrink-0 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                        </a>
+                        <div className="mt-0.5 text-[11px] text-muted-foreground">
+                          {skill.source}
+                        </div>
+                      </div>
+                      <div className="shrink-0 text-right font-mono tabular-nums">
+                        <div className="text-sm font-bold text-foreground">
+                          {formatNumber(skill.installs)}
+                        </div>
+                        <div className="text-[10px] text-muted-foreground">
+                          installs
+                        </div>
+                      </div>
+                    </div>
+                    <div className="mt-2 flex items-center gap-1.5 rounded bg-muted/60 px-2 py-1 font-mono text-[10px] text-muted-foreground">
+                      <Terminal
+                        className="size-3 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{skill.installCommand}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop table */}
+              <div className="hidden overflow-x-auto md:block">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead className="text-xs">Skill</TableHead>
+                      <TableHead className="text-xs">Repository</TableHead>
+                      <TableHead className="text-xs">Install Command</TableHead>
+                      <TableHead className="text-right text-xs">
+                        累計 Installs
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {skills.items.map((skill) => (
+                      <TableRow key={skill.id}>
+                        <TableCell className="py-2.5">
+                          <a
+                            href={skill.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-foreground hover:text-primary hover:underline"
+                          >
+                            <span>{skill.name}</span>
+                            <ExternalLink
+                              className="size-3 shrink-0 text-muted-foreground"
+                              aria-hidden="true"
+                            />
+                          </a>
+                        </TableCell>
+                        <TableCell className="py-2.5">
+                          <Badge
+                            variant="secondary"
+                            className="font-mono text-[10px]"
+                          >
+                            {skill.source}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="py-2.5">
+                          <code className="inline-flex items-center gap-1.5 rounded bg-muted/60 px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
+                            <Terminal
+                              className="size-3 shrink-0"
+                              aria-hidden="true"
+                            />
+                            {skill.installCommand}
+                          </code>
+                        </TableCell>
+                        <TableCell className="py-2.5 text-right">
+                          <div className="font-mono text-xs font-semibold tabular-nums">
+                            {formatNumber(skill.installs)}
+                          </div>
+                          {skills.items.length > 1 ? (
+                            <div className="mt-1 ml-auto h-1 w-20 overflow-hidden rounded-full bg-muted">
+                              <div
+                                className="h-full rounded-full bg-chart-4"
+                                style={{
+                                  width: `${Math.max(4, skill.installShare * 100)}%`,
+                                }}
+                              />
+                            </div>
+                          ) : null}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
             </>
           )}
         </CardContent>

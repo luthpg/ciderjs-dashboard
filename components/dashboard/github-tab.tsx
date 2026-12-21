@@ -173,8 +173,8 @@ export function GithubTab({ analytics }: GithubTabProps) {
         case 'issues':
           return factor * (a.openIssueCount - b.openIssueCount);
         case 'updated': {
-          const da = safeParseDate(a.updatedAt)?.getTime() ?? 0;
-          const db = safeParseDate(b.updatedAt)?.getTime() ?? 0;
+          const da = safeParseDate(a.pushedAt ?? a.updatedAt)?.getTime() ?? 0;
+          const db = safeParseDate(b.pushedAt ?? b.updatedAt)?.getTime() ?? 0;
           return factor * (da - db);
         }
         default:
@@ -205,7 +205,8 @@ export function GithubTab({ analytics }: GithubTabProps) {
             {formatNumber(github.totalStars)}
           </div>
           <p className="mt-1 text-[11px] text-muted-foreground">
-            @{github.owner || 'github'}
+            @{github.owner || 'github'} · 自作稼働 {github.ownedRepoCount} / 全{' '}
+            {github.totalRepoCount}
           </p>
         </div>
 
@@ -726,7 +727,7 @@ export function GithubTab({ analytics }: GithubTabProps) {
                           ) : null}
                         </div>
                         <span className="font-mono text-[11px] text-muted-foreground">
-                          {formatRelativeTime(repo.updatedAt)}
+                          {formatRelativeTime(repo.pushedAt ?? repo.updatedAt)}
                         </span>
                       </div>
                     </article>
@@ -886,9 +887,13 @@ export function GithubTab({ analytics }: GithubTabProps) {
                               </span>
                               <span
                                 className="font-mono text-xs tabular-nums text-muted-foreground"
-                                title={formatRelativeTime(repo.updatedAt)}
+                                title={formatRelativeTime(
+                                  repo.pushedAt ?? repo.updatedAt,
+                                )}
                               >
-                                {formatShortDate(repo.updatedAt)}
+                                {formatShortDate(
+                                  repo.pushedAt ?? repo.updatedAt,
+                                )}
                               </span>
                             </div>
                           </TableCell>

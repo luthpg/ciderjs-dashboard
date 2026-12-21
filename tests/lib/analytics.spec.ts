@@ -4,6 +4,7 @@ import {
   buildGithubAnalytics,
   buildNpmAnalytics,
   buildPlatformComparison,
+  buildSkillsAnalytics,
   computeCockpitAnalytics,
   extractZennSlug,
   matchGa4Stats,
@@ -71,8 +72,10 @@ describe('analytics engine', () => {
       expect(crossPosted?.platforms).toHaveLength(2);
       // Zenn 54 + Qiita 39 = 93
       expect(crossPosted?.totalLikes).toBe(93);
-      // Zenn GA4 740 + Qiita 1120 = 1860
-      expect(crossPosted?.totalViews).toBe(1860);
+      // Zenn GA4(30日) 740 と Qiita(累計) 1120 は合算せず分離保持
+      expect(crossPosted?.zennViews).toBe(740);
+      expect(crossPosted?.qiitaViews).toBe(1120);
+      expect(crossPosted?.hasViews).toBe(true);
       // 30日GA4 PV と Qiita 累計PV の混在のため統合 likeRate は null、Zenn 単体率は保持
       expect(crossPosted?.likeRate).toBeNull();
       expect(crossPosted?.zennLikeRate).toBeCloseTo(54 / 740, 4);
@@ -229,8 +232,47 @@ describe('analytics engine', () => {
         },
       };
       const result = buildEnrichedArticles(data, FIXED_NOW);
-      expect(result.items[0].totalViews).toBe(0);
+      expect(result.items[0].zennViews).toBe(0);
+      expect(result.items[0].qiitaViews).toBeNull();
+      expect(result.items[0].hasViews).toBe(false);
       expect(result.items[0].likeRate).toBeNull();
+    });
+
+    it('Qiita のベンチマーク avgRate が 0 のとき、0いいね記事を star に分類しない', () => {
+      const data: DashboardData = {
+        updatedAt: '2026-12-14T00:00:00Z',
+        qiita: {
+          articles: [
+            {
+              id: 'q1',
+              title: 'Zero Like High PV',
+              url: 'https://qiita.com/luth/items/q1',
+              created_at: '2026-12-01T00:00:00Z',
+              updated_at: '2026-12-01T00:00:00Z',
+              tags: [],
+              likes_count: 0,
+              stocks_count: 0,
+              page_views_count: 500,
+              private: false,
+            },
+            {
+              id: 'q2',
+              title: 'Zero Like Low PV',
+              url: 'https://qiita.com/luth/items/q2',
+              created_at: '2026-12-02T00:00:00Z',
+              updated_at: '2026-12-02T00:00:00Z',
+              tags: [],
+              likes_count: 0,
+              stocks_count: 0,
+              page_views_count: 100,
+              private: false,
+            },
+          ],
+        },
+      };
+      const result = buildEnrichedArticles(data, FIXED_NOW);
+      expect(result.qiitaBenchmark.avgRate).toBe(0);
+      expect(result.items.every((a) => a.quadrant === 'growing')).toBe(true);
     });
 
     it('Zenn 1件と Qiita 2件が同一正規化タイトルの場合、誤って名寄せせず3件独立で元URLを保持する', () => {
@@ -679,6 +721,51 @@ describe('analytics engine', () => {
       expect(gappedNpm.packages[0].wowPercent).toBeNull();
       expect(gappedNpm.overallWowPercent).toBeNull();
     });
+
+    it('前週DLが0のとき +100% とせず wowPercent を null にし、旧サイズスキーマも後方互換で読み取る', () => {
+      const zeroPrev14 = Array.from({ length: 14 }, (_, i) => ({
+        day: `2026-12-${String(i + 1).padStart(2, '0')}`,
+        downloads: i < 7 ? 0 : 10,
+      }));
+      const data: DashboardData = {
+        updatedAt: '2026-12-14T00:00:00Z',
+        npm: {
+          packages: [
+            {
+              info: {
+                name: 'pkg-new',
+                version: '0.1.0',
+                description: '',
+                lastPublished: '2026-12-10T00:00:00Z',
+                url: 'https://www.npmjs.com/package/pkg-new',
+              },
+              downloads: {
+                package: 'pkg-new',
+                weeklyDownloads: 999,
+                monthlyDownloads: 70,
+                dailyDownloads: zeroPrev14,
+              },
+              packageSize: {
+                unpackedSize: undefined as unknown as number,
+                tarballSize: null,
+                publishSize: 4000,
+                installSize: 1000,
+              },
+            },
+          ],
+        },
+      };
+      const npm = buildNpmAnalytics(data, FIXED_NOW);
+      // window14 の curr7 (=70) に統一され、前週0のため WoW% は null
+      expect(npm.packages[0].weeklyDownloads).toBe(70);
+      expect(npm.packages[0].wowPercent).toBeNull();
+      expect(npm.overallWowPercent).toBeNull();
+      // 旧スキーマの後方互換フォールバック
+      expect(npm.packages[0].unpackedSize).toBe(4000);
+      expect(npm.packages[0].tarballSize).toBe(1000);
+      expect(npm.avgUnpackedBytes).toBe(4000);
+      expect(npm.avgTarballBytes).toBe(1000);
+    });
   });
 
   describe('buildGithubAnalytics', () => {
@@ -703,6 +790,69 @@ describe('analytics engine', () => {
       // LAPRAS 言語バイト集計も算出される
       expect(gh.languagesByBytes[0]?.name).toBe('TypeScript');
       expect(gh.languagesByRepo[0]?.name).toBe('TypeScript');
+    });
+
+    it('鮮度は pushedAt を優先し、Fork/Archived の Star・言語を集計から除外する', () => {
+      const data: DashboardData = {
+        updatedAt: '2026-12-14T00:00:00Z',
+        github: {
+          owner: 'luthpg',
+          totalStars: 100,
+          totalForks: 20,
+          repositories: [
+            {
+              name: 'active-repo',
+              nameWithOwner: 'luthpg/active-repo',
+              description: null,
+              url: 'https://github.com/luthpg/active-repo',
+              stargazerCount: 10,
+              forkCount: 2,
+              openIssueCount: 1,
+              primaryLanguage: 'TypeScript',
+              updatedAt: '2026-12-13T00:00:00Z',
+              pushedAt: '2026-01-01T00:00:00Z',
+              isFork: false,
+              isArchived: false,
+            },
+            {
+              name: 'archived-repo',
+              nameWithOwner: 'luthpg/archived-repo',
+              description: null,
+              url: 'https://github.com/luthpg/archived-repo',
+              stargazerCount: 50,
+              forkCount: 10,
+              openIssueCount: 3,
+              primaryLanguage: 'Ruby',
+              updatedAt: '2026-12-13T00:00:00Z',
+              pushedAt: '2026-12-13T00:00:00Z',
+              isFork: false,
+              isArchived: true,
+            },
+            {
+              name: 'fork-repo',
+              nameWithOwner: 'luthpg/fork-repo',
+              description: null,
+              url: 'https://github.com/luthpg/fork-repo',
+              stargazerCount: 40,
+              forkCount: 8,
+              openIssueCount: 0,
+              primaryLanguage: 'Python',
+              updatedAt: '2026-12-13T00:00:00Z',
+              pushedAt: '2026-12-13T00:00:00Z',
+              isFork: true,
+              isArchived: false,
+            },
+          ],
+        },
+      };
+      const gh = buildGithubAnalytics(data, FIXED_NOW);
+      expect(gh.totalStars).toBe(10);
+      expect(gh.totalForks).toBe(2);
+      expect(gh.languagesByRepo.map((l) => l.name)).toEqual(['TypeScript']);
+      // updatedAt は1日前だが pushedAt が約1年前なので stale 判定
+      const activeRepo = gh.repositories.find((r) => r.name === 'active-repo');
+      expect(activeRepo?.freshness).toBe('stale');
+      expect(gh.recentlyActiveRepoCount).toBe(0);
     });
   });
 
@@ -833,8 +983,50 @@ describe('analytics engine', () => {
       expect(analytics.ga4.totalPageViews).toBe(0);
       expect(analytics.articles.totalCount).toBe(0);
       expect(analytics.npm.packages).toHaveLength(0);
+      expect(analytics.skills.items).toHaveLength(0);
+      expect(analytics.skills.totalInstalls).toBe(0);
       expect(analytics.github.repositories).toHaveLength(0);
       expect(analytics.insights).toHaveLength(0);
+    });
+  });
+
+  describe('buildSkillsAnalytics', () => {
+    it('スキル統計の重複排除・シェア計算・インストールコマンド生成が正しく動く', () => {
+      const data: DashboardData = {
+        updatedAt: '2026-12-21T00:00:00Z',
+        skills: {
+          sources: ['ciderjs/dgs', 'ciderjs/other'],
+          totalInstalls: 10,
+          items: [
+            {
+              id: 'ciderjs/dgs/dgs',
+              slug: 'dgs',
+              name: 'dgs',
+              source: 'ciderjs/dgs',
+              installs: 2,
+              url: 'https://skills.sh/ciderjs/dgs/dgs',
+            },
+            {
+              id: 'ciderjs/other/foo',
+              slug: 'foo',
+              name: 'foo',
+              source: 'ciderjs/other',
+              installs: 8,
+              url: 'https://skills.sh/ciderjs/other/foo',
+            },
+          ],
+        },
+      };
+
+      const summary = buildSkillsAnalytics(data);
+      expect(summary.totalInstalls).toBe(10);
+      expect(summary.totalSkills).toBe(2);
+      expect(summary.sourceCount).toBe(2);
+      expect(summary.items[0].id).toBe('ciderjs/other/foo');
+      expect(summary.items[0].installShare).toBeCloseTo(0.8, 4);
+      expect(summary.items[1].installCommand).toBe(
+        'npx skills add ciderjs/dgs',
+      );
     });
   });
 });

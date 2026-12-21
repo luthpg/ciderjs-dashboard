@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  compareNullableNumber,
   daysSince,
   formatBytes,
   formatCompactNumber,
@@ -79,6 +80,34 @@ describe('format utilities', () => {
       expect(formatRelativeTime('2026-12-12T12:00:00Z', now)).toBe('一昨日');
       expect(formatRelativeTime('2026-12-09T12:00:00Z', now)).toContain('5');
       expect(formatRelativeTime('invalid', now)).toBe('—');
+    });
+  });
+
+  describe('compareNullableNumber', () => {
+    it('昇順・降順ともに null / undefined / NaN を常に末尾に固定する', () => {
+      const values: Array<number | null | undefined> = [
+        null,
+        20,
+        undefined,
+        5,
+        Number.NaN,
+        10,
+      ];
+      const asc = [...values].sort((a, b) =>
+        compareNullableNumber(a, b, 'ascending'),
+      );
+      expect(asc.slice(0, 3)).toEqual([5, 10, 20]);
+      expect(asc.slice(3).every((v) => v == null || Number.isNaN(v))).toBe(
+        true,
+      );
+
+      const desc = [...values].sort((a, b) =>
+        compareNullableNumber(a, b, 'descending'),
+      );
+      expect(desc.slice(0, 3)).toEqual([20, 10, 5]);
+      expect(desc.slice(3).every((v) => v == null || Number.isNaN(v))).toBe(
+        true,
+      );
     });
   });
 });

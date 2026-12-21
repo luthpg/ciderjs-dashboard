@@ -19,6 +19,8 @@ export interface GithubRepoStats {
   primaryLanguage: string | null;
   /** 最終更新日 (ISO 8601) */
   updatedAt: string;
+  /** 最終コード push 日 (ISO 8601)。空リポジトリ・旧データでは null / undefined */
+  pushedAt?: string | null;
   /** フォーク元かどうか */
   isFork: boolean;
   /** アーカイブ済みかどうか */

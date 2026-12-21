@@ -38,6 +38,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import {
+  compareNullableNumber,
   formatCompactNumber,
   formatNumber,
   formatPercent,
@@ -58,12 +59,7 @@ interface ArticlesTabProps {
 type PlatformFilter = 'all' | 'zenn' | 'qiita' | 'cross' | 'book';
 type QuadrantFilter = 'all' | ArticleQuadrant;
 type ArticleSortKey =
-  | 'title'
-  | 'views'
-  | 'likes'
-  | 'stocks'
-  | 'likeRate'
-  | 'date';
+  'title' | 'views' | 'likes' | 'stocks' | 'likeRate' | 'date';
 
 const QUADRANT_META: Record<
   ArticleQuadrant,
@@ -147,6 +143,19 @@ export function ArticlesTab({ analytics }: ArticlesTabProps) {
     [articles.items, activeScatterPlatform],
   );
 
+  const activeQuadrantCounts = useMemo(() => {
+    const counts: Record<ArticleQuadrant, number> = {
+      star: 0,
+      rewrite: 0,
+      promote: 0,
+      growing: 0,
+    };
+    for (const pt of scatterPoints) {
+      counts[pt.quadrant] += 1;
+    }
+    return counts;
+  }, [scatterPoints]);
+
   const handleSort = (key: ArticleSortKey) => {
     const nextDir: SortDirection =
       sortKey === key && sortDir === 'descending' ? 'ascending' : 'descending';
@@ -194,14 +203,26 @@ export function ArticlesTab({ analytics }: ArticlesTabProps) {
       switch (sortKey) {
         case 'title':
           return factor * collator.compare(a.title, b.title);
-        case 'views':
-          return factor * (a.totalViews - b.totalViews);
+        case 'views': {
+          const getSortViews = (art: EnrichedArticle): number | null => {
+            if (platformFilter === 'qiita') return art.qiitaViews;
+            if (platformFilter === 'zenn' || platformFilter === 'book') {
+              return art.zennViews > 0 ? art.zennViews : null;
+            }
+            return art.zennViews > 0 ? art.zennViews : art.qiitaViews;
+          };
+          return compareNullableNumber(
+            getSortViews(a),
+            getSortViews(b),
+            sortDir,
+          );
+        }
         case 'likes':
           return factor * (a.totalLikes - b.totalLikes);
         case 'stocks':
           return factor * (a.totalStocks - b.totalStocks);
         case 'likeRate':
-          return factor * ((a.likeRate ?? -1) - (b.likeRate ?? -1));
+          return compareNullableNumber(a.likeRate, b.likeRate, sortDir);
         case 'date': {
           const da = safeParseDate(a.date)?.getTime() ?? 0;
           const db = safeParseDate(b.date)?.getTime() ?? 0;
@@ -483,7 +504,7 @@ export function ArticlesTab({ analytics }: ArticlesTabProps) {
                       <span className="truncate">{meta.label}</span>
                     </span>
                     <span className="font-mono font-bold tabular-nums">
-                      {articles.quadrantCounts[q]}
+                      {activeQuadrantCounts[q]}
                     </span>
                   </button>
                 );
@@ -562,9 +583,7 @@ export function ArticlesTab({ analytics }: ArticlesTabProps) {
                               {
                                 name: rateLabel,
                                 value:
-                                  pt.likeRate !== null
-                                    ? Number((pt.likeRate * 100).toFixed(2))
-                                    : 0,
+                                  pt.likeRate !== null ? pt.likeRate * 100 : 0,
                                 color: QUADRANT_META[pt.quadrant].color,
                               },
                             ]}
@@ -886,10 +905,29 @@ export function ArticlesTab({ analytics }: ArticlesTabProps) {
                           </TableCell>
                           <TableCell className="py-2.5 text-right font-mono text-xs tabular-nums">
                             {art.hasViews ? (
-                              <div>
-                                <div className="font-semibold text-foreground">
-                                  {formatNumber(art.totalViews)}
-                                </div>
+                              <div className="space-y-0.5">
+                                {art.zennViews > 0 ? (
+                                  <div>
+                                    <span className="font-semibold text-foreground">
+                                      {formatNumber(art.zennViews)}
+                                    </span>
+                                    <span className="ml-1 text-[10px] text-muted-foreground">
+                                      {art.isCrossPosted ? 'Zenn 30日' : '30日'}
+                                    </span>
+                                  </div>
+                                ) : null}
+                                {art.qiitaViews !== null ? (
+                                  <div>
+                                    <span className="font-semibold text-foreground">
+                                      {formatNumber(art.qiitaViews)}
+                                    </span>
+                                    <span className="ml-1 text-[10px] text-muted-foreground">
+                                      {art.isCrossPosted
+                                        ? 'Qiita 累計'
+                                        : '累計'}
+                                    </span>
+                                  </div>
+                                ) : null}
                                 {art.zennUsers !== null && art.zennUsers > 0 ? (
                                   <div className="text-[10px] text-muted-foreground">
                                     {formatNumber(art.zennUsers)} UU
@@ -1018,9 +1056,30 @@ function ArticleMobileCard({
       <div className="grid grid-cols-4 gap-1.5 rounded-md bg-muted/50 p-2 text-center">
         <div>
           <span className="block text-[10px] text-muted-foreground">PV</span>
-          <span className="font-mono text-xs font-semibold tabular-nums">
-            {article.hasViews ? formatCompactNumber(article.totalViews) : '—'}
-          </span>
+          {article.hasViews ? (
+            <div className="font-mono text-xs font-semibold tabular-nums">
+              {article.zennViews > 0 ? (
+                <div>
+                  {formatCompactNumber(article.zennViews)}
+                  <span className="ml-0.5 text-[9px] font-normal text-muted-foreground">
+                    30日
+                  </span>
+                </div>
+              ) : null}
+              {article.qiitaViews !== null ? (
+                <div>
+                  {formatCompactNumber(article.qiitaViews)}
+                  <span className="ml-0.5 text-[9px] font-normal text-muted-foreground">
+                    累計
+                  </span>
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <span className="font-mono text-xs font-semibold tabular-nums">
+              —
+            </span>
+          )}
         </div>
         <div>
           <span className="flex items-center justify-center gap-0.5 text-[10px] text-muted-foreground">

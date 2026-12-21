@@ -24,7 +24,7 @@ interface KpiStripProps {
 }
 
 export function KpiStrip({ analytics, onNavigate }: KpiStripProps) {
-  const { ga4, articles, npm, github, lapras, insights } = analytics;
+  const { ga4, articles, npm, skills, github, lapras, insights } = analytics;
   const warningCount = insights.filter((i) => i.severity === 'warning').length;
   const wow = npm.overallWowPercent;
   const wowTrend =
@@ -93,7 +93,10 @@ export function KpiStrip({ analytics, onNavigate }: KpiStripProps) {
               {articles.totalCount}本
             </span>
             <span aria-hidden="true">·</span>
-            <span className="font-mono tabular-nums">
+            <span
+              className="font-mono tabular-nums"
+              title="名寄せ後の記事1本あたり平均いいね数（複数媒体合算）"
+            >
               平均 {articles.avgLikesPerArticle.toFixed(1)}/本
             </span>
           </div>
@@ -146,6 +149,17 @@ export function KpiStrip({ analytics, onNavigate }: KpiStripProps) {
             <span className="font-mono tabular-nums">
               {npm.packages.length} pkg
             </span>
+            {skills.totalSkills > 0 ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span
+                  className="font-mono tabular-nums"
+                  title={`Agent Skills (${skills.totalSkills}件) 累計インストール数`}
+                >
+                  skills {formatCompactNumber(skills.totalInstalls)}
+                </span>
+              </>
+            ) : null}
           </div>
         </button>
 
