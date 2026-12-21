@@ -1,9 +1,14 @@
+allowBuilds:
+  "@firebase/util": set this to true or false
+  protobufjs: set this to true or false
+  sharp: set this to true or false
+
 ignoredBuiltDependencies:
   - sharp
   - unrs-resolver
 
 onlyBuiltDependencies:
-  - '@firebase/util'
+  - "@firebase/util"
   - esbuild
   - msw
   - protobufjs
